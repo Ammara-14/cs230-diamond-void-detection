@@ -1,0 +1,706 @@
+\documentclass[11pt]{article}
+\usepackage[letterpaper,margin=0.85in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array,longtable}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+\lstset{language=Python,basicstyle=\ttfamily\scriptsize,numbers=left,numberstyle=\tiny,
+  breaklines=true,frame=single,columns=fullflexible,keepspaces=true,
+  showstringspaces=false,tabsize=4,xleftmargin=1.4em}
+\setcounter{tocdepth}{2}
+\emergencystretch=3em
+\title{Technical reference:\\thin-silicon-on-diamond bond voids}
+\author{Private study notes, assembled from the code and result files on this machine}
+\date{27 November 2026}
+\begin{document}
+\maketitle
+\noindent This is a reference to keep beside the writing, not the final report and not text for it.
+Every number below is taken from the code or from a result file that code wrote.
+Where an earlier write-up disagrees with the code, the code is what is quoted, and the disagreement is marked.
+Listing paths are relative to this directory.
+
+\tableofcontents
+\newpage
+
+\section{Details not to forget}
+\label{sec:checklist}
+\begin{itemize}
+\item Two different problems share a stack. The void dataset is a \textbf{3.2\,mm} periodic tile at \textbf{50\,$\mu$m} (64$\times$64). The earlier nonlinear study is a \textbf{12.8\,mm} tile at \textbf{200\,$\mu$m}, with no voids. Do not mix their errors or their timings.
+\item The linear solves are for the \textbf{temperature rise above the coolant}. \texttt{T\_COOLANT\_C = 45} is defined in \texttt{voidlib.py} and is not used in \texttt{assemble}. Adding 45\,$^\circ$C is an interpretation, not something the matrix does. The nonlinear code does use \texttt{T\_COOLANT = 318.15\,K}.
+\item Power is scaled, per sample, so the \textbf{conventional} stack's peak rise is uniform on $[40,60]$\,K. That is an assumption (\texttt{SI\_PEAK\_RISE}). On the diamond stack the same power gives a much smaller rise.
+\item Void radius, area fraction, the 1{,}000$\times$ factor, and the 9.4\% void-free share are labeled assumptions at the top of \texttt{voidlib.py}. They were not confirmed with Ali.
+\item The dataset grid is not exact. Against a 256-grid hypre solve of the same samples, the 64-grid peak is low by about \textbf{0.84\,K} on average (20 samples). Several ``model errors'' are smaller than that.
+\item The 2-D sheet model \textbf{freezes} the diamond temperature at the perfect-bond solution. It is not a free 3-D solve. On this stack its peak MAE is 0.038\,K, better than every trained network.
+\item ``Residual U-Net'' is the same U-Net with a third input and a different target. It is not a residual-block architecture. Plain has 210{,}449 parameters; three-channel nets have 210{,}593.
+\item There is \textbf{no weight decay, no batch norm, no dropout}. Padding is circular. The loss for the inverse net is BCE-with-logits on the \textbf{soft} void fraction $V\in[0,1]$, not on a hard mask.
+\item A void is ``found'' when at least half of its 64-grid cells are flagged. The network ``finds'' it when a majority of seeds do. Classical smoothing and thresholds are chosen on the \textbf{validation} set. In the comparison tables, which of the three classical methods is called best is then the one with the higher \textbf{test} IoU. That choice favors the classical column.
+\item The inverse nets were trained on pixels of 50, 100, and 200\,$\mu$m only. The zero-shot wafer rows at 267, 320, and 400\,$\mu$m are outside that set. The seed-0 retrain adds those three pitches; it is \textbf{one seed} against the four-seed zero-shot numbers. See \S\ref{sec:wafer-retrain}.
+\item hypre at inference: the inverse network does not call it. hypre built the training fields. Reported hypre settings are only \texttt{solver=pcg}, \texttt{preconditioner=amg}, relative tolerance $10^{-8}$, max 500 iterations. BoomerAMG's coarsening and strength settings are the library defaults; they are not recorded in the Python.
+\item No condition number of $A$ was computed. The evidence that contrast does not blow up the solve is the iteration count: 9--11 from 2{,}560 to 2.6 million unknowns.
+\item The Kirchhoff transform is \textbf{not} the void solver. The void problem is linear. Kirchhoff lives in \texttt{assessment/scripts/02\_physics\_baselines.py} and applies to $k(T)$ silicon with no voids. The finite-volume nonlinear code uses Picard, not Kirchhoff.
+\item Go et al.\ page numbers are not in any code or result file here. The conductivity ratio stored in the code is $2000/120 = 16.67$. A factor of 13 would require 150\,W/mK, which appears only as a sensitivity case in \texttt{sheet\_model\_limits.py}, not as the dataset conductivity.
+\end{itemize}
+
+\section{Assumptions, and sources the code does not verify}
+\label{sec:assume}
+\texttt{voidlib.py} marks the void block as assumptions. The stack constants sit above that comment and have no citation string in the code.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}p{0.52\textwidth}p{0.42\textwidth}@{}}
+\toprule
+Quantity in the code & Where \\
+\midrule
+$L=3.2$\,mm, $N=64$ (50\,$\mu$m) & \texttt{voidlib.py} \\
+Si: $k=120$\,W/mK, $t=10\,\mu$m & \texttt{voidlib.SCD} and \texttt{thermal.py} \\
+Bond $R_0=2\times 10^{-8}$\,m$^2$K/W & same \\
+Diamond: $k=2000$\,W/mK, $t=600\,\mu$m & same \\
+Backside $h=10^5$\,W/m$^2$K & same \\
+Void factor $f=1000$, so $R=20$\,mm$^2$K/W & \texttt{VOID\_FACTOR}. Comment: a 1\,$\mu$m air gap is about 1900$\times$ \\
+Disc radius 75--400\,$\mu$m; area fraction 0.02--0.15 & assumptions \\
+10\% drawn with no void; realized share 9.4\% & code vs \texttt{summary\_tables.md} \\
+Conventional: 775\,$\mu$m Si, $R=7\times 10^{-6}$, 2.7\,mm at $k=390$, $h=5\times 10^4$ & \texttt{voidlib.SI} \\
+Noise 0, 0.1, 0.5\,K; pixel factors 1, 2, 4 & \texttt{inverse\_common.py}; called an assumption there \\
+640 px, 26$\times$33\,mm, 200\,mm wafer & Not in the milestone code. Arithmetic only, in \texttt{wafer\_screen.py} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Unverified sources.}
+\begin{itemize}
+\item Diamond Foundry layer values (10\,$\mu$m Si, 600\,$\mu$m diamond, 0.02\,mm$^2$K/W). The code hard-codes them. No result file records a page that states those three numbers. Do not cite them to a URL from this tree.
+\item Go et al., MICRO 2025, page numbers. Not present in the code or the result files. Nothing here can check them.
+\item ``13 to 17$\times$'' conductivity. The code's diamond-to-silicon ratio is $2000/120=16.67$. The sheet-limit run also tries a 150\,W/mK spreader ($2000/150=13.3$) and a 1000\,W/mK diamond. Those are sensitivities, not the training stack.
+\end{itemize}
+
+\section{Forward model and inverse model}
+\label{sec:two}
+These are different maps. Keeping them apart is the point of the later sections.
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.22\textwidth}p{0.35\textwidth}p{0.35\textwidth}@{}}
+\toprule
+& Forward & Inverse \\
+\midrule
+Code & \texttt{voidlib.solve\_sample}, \texttt{train\_void.py} & \texttt{train\_inverse.py}, \texttt{inverse\_classical.py} \\
+Inputs & Power map $P$ and void fraction $V$ & Measured surface temperature, plus $P$ and the perfect-bond field (both treated as known) \\
+Output & Surface temperature rise & Void mask (cell probability $>1/2$) \\
+Solver at training time & hypre PCG+BoomerAMG builds $T$ & The network never calls hypre. Classical inversion uses the sheet model. \\
+What ``error'' means & Kelvin, against the 64-grid hypre field & IoU of the mask, and the fraction of discs found \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The forward network is a surrogate for a solve that is already cheap (0.17\,s, and the sheet model is both faster and more accurate). The inverse network is a map from a noisy, binned temperature image back to $V$. The second problem is the one in which a learned model beats the classical baselines that were actually run.
+
+\section{The physical stacks}
+\label{sec:stacks}
+Both stacks are a top slab, an interface resistance, a bottom slab, and a uniform heat-transfer coefficient. Heat flux $P(x,y)$ enters at the top. The code's comment in \texttt{thermal.py}: the top is the transistor layer, otherwise adiabatic; the bottom sees $h(T-T_\mathrm{coolant})$.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+& Thin Si on diamond (\texttt{SCD}) & Conventional (\texttt{Si}) \\
+\midrule
+Top slab & 10\,$\mu$m, 120\,W/mK & 775\,$\mu$m, 120\,W/mK \\
+Interface & $R_0=2\times 10^{-8}$\,m$^2$K/W & $7\times 10^{-6}$\,m$^2$K/W \\
+Bottom slab & 600\,$\mu$m, 2000\,W/mK & 2.7\,mm, 390\,W/mK \\
+Cooling & $h=10^5$\,W/m$^2$K & $h=5\times 10^4$\,W/m$^2$K \\
+Used for & The void dataset and the forward/inverse nets & Setting the power level only \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+On the void dataset the realized mean peak rises are 50.0\,K (conventional), 11.2\,K (diamond, perfect bond), 30.4\,K (diamond with voids). Void penalty on the peak: median 12.9\,K, 95th percentile 57.9\,K, max 116.5\,K. In 14.8\% of samples the voided diamond stack peaks above the conventional stack (\texttt{summary\_tables.md}).
+
+\section{Governing equation and boundary conditions}
+\label{sec:pde}
+\subsection{Linear problem, the one the void dataset uses}
+Steady conduction with constant conductivity in each slab,
+\begin{equation}
+\nabla\cdot(k\nabla T)=0,
+\label{eq:pde}
+\end{equation}
+in the silicon and in the diamond, with $T$ the rise above the coolant. There is \textbf{no initial condition}. The code never steps in time; \texttt{assemble} builds one matrix per sample. A steady balance has no $T(t=0)$ to set. (The nonlinear Picard loop's first guess of a 40\,K rise is an iteration start, not an initial condition of a time-dependent problem.)
+
+Boundary conditions, as implemented:
+\begin{itemize}
+\item \textbf{Top.} Specified flux. The right-hand side of the top cell is $P\,\Delta x\,\Delta y$. The stored surface value is a half-cell extrapolation,
+\begin{equation}
+T_\mathrm{surf}=T_\mathrm{cell,0}+P\,\Delta z_0/(2k_0).
+\label{eq:surf}
+\end{equation}
+No other heat leaves the top. Periodic sides, so there is no sidewall condition.
+\item \textbf{Sides.} Periodic. Lateral neighbors are \texttt{np.roll} of the cell index. The tile is a period, not a chip with adiabatic edges.
+\item \textbf{Bond.} A resistance on the face between the last silicon cell and the first diamond cell. See \S\ref{sec:disc}.
+\item \textbf{Bottom.} Robin cooling to the coolant, which is zero in the rise variable:
+\begin{equation}
+-k\partial_z T = h\,T \qquad\text{at the bottom face.}
+\end{equation}
+Discretely this is a diagonal addition $A_\mathrm{bottom}=\Delta x\Delta y\big/\big(\Delta z/(2k)+1/h\big)$, with no entry in $b$.
+\end{itemize}
+
+\subsection{Nonlinear problem, a different code path}
+\texttt{fv.py} can replace the silicon conductivity by
+\begin{equation}
+k_\mathrm{Si}(T)=148\,(T_\mathrm{abs}/300)^{-1.3},
+\label{eq:kT}
+\end{equation}
+with $T_\mathrm{abs}$ in kelvin, and iterate (Picard, up to 30 passes, stop when the max change is $<10^{-3}$\,K). The first pass uses $k$ at a 40\,K rise. This path was \textbf{not} used to build \texttt{voids.npz}. It was used for the earlier no-void silicon and diamond stacks on the 12.8\,mm tile.
+
+The Kirchhoff variable used in \texttt{02\_physics\_baselines.py} (again, no voids) is
+\begin{equation}
+\begin{aligned}
+\theta
+&=\int_{T_\mathrm{ref}}^{T}\frac{k(s)}{k(T_\mathrm{ref})}\,ds \\
+&=\frac{T_\mathrm{ref}}{m}\Big(1-(T/T_\mathrm{ref})^{-m}\Big),
+\qquad m=0.3.
+\end{aligned}
+\label{eq:kirch}
+\end{equation}
+with the inverse $T=T_\mathrm{ref}(1-m\theta/T_\mathrm{ref})^{-1/m}$. The script's iterated form solves a linear layered problem for the flux leaving the silicon, with the only nonlinearity the pointwise map on the silicon's bottom plane. On the 400 held-out nonlinear maps, constant $k=120$ misses the peak by 23.21\,K; the iterated discrete-stencil Kirchhoff misses it by 0.417\,K in 3.5\,ms and about 6.9 iterations (\texttt{02\_physics\_baselines.json}). A 1-D check of Picard against this integral, uniform flux, relative error $9\times 10^{-8}$ to $5\times 10^{-6}$ (\texttt{03\_solver\_checks.json}, \texttt{one\_d\_kT}).
+
+Do not describe the void dataset as a Kirchhoff solve. The code does not.
+
+\section{How a void enters, and the healing length}
+\label{sec:voids}
+The bond conductance in a cell with void area fraction $V$ is the area-weighted parallel law (\texttt{bond\_conductance})
+\begin{equation}
+G=(1-V)/R_0+V/(f R_0).
+\label{eq:G}
+\end{equation}
+At $f=1000$, $G$ drops from $1/R_0=5\times 10^{7}$ to $5\times 10^{4}$\,W/m$^2$K inside a fully voided cell. The range-trained set draws
+\begin{equation}
+f=10^{U},\qquad U\sim\mathrm{Uniform}(2,\,3.5),
+\end{equation}
+i.e.\ 100 to $10^{3.5}\approx 3162$, per sample (\texttt{make\_void\_data\_varres.py}), and writes that factor into \texttt{VOID\_FACTOR} before \texttt{bond\_conductance}.
+
+\textbf{Derivation of the healing length, from the sheet balance the code actually discretizes.}
+Over a void the leak conductance is about $1/R_v$ with $R_v=f R_0$. The silicon film balances lateral conduction against that leak,
+\begin{equation}
+-k t\nabla^2 T_s + (T_s-T_d)/R_v = P.
+\label{eq:sheet}
+\end{equation}
+The length on which those two terms match is $kt/\xi^2=1/R_v$, so
+\begin{equation}
+\xi=\sqrt{k_\mathrm{Si}\,t_\mathrm{Si}\,f R_0}.
+\label{eq:xi}
+\end{equation}
+The code sets \texttt{HEALING\_LENGTH} to that expression. Numerically $\xi=154.92\,\mu$m at $f=1000$. The radius bins in the inverse tables are $r/\xi$.
+
+\textbf{Centre-rise curve, uniform heating.} \texttt{void\_impact.py} (\texttt{check}) places one disc under $q=1$\,W/mm$^2$ and records the centre rise divided by $q R_v$. At $f=1000$, $q R_v=20$\,K. The sheet model at 256 points per side, and hypre where it was run:
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$r/\xi$ & sheet 256 & hypre 256 & comment labeled ``Claude'' in the code & hypre iterations \\
+\midrule
+0.50 & 0.067 & not run & (none) & \\
+0.75 & 0.138 & 0.137 & 0.13 & 9 \\
+1.00 & 0.222 & 0.221 & 0.21 & 9 \\
+1.50 & 0.404 & not run & (none) & \\
+2.00 & 0.570 & 0.569 & 0.56 & 9 \\
+2.50 & 0.703 & not run & (none) & \\
+3.00 & 0.800 & 0.798 & 0.80 & 9 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The ``Claude'' numbers are a dict in the source (\texttt{CLAIM}). They are not derived in the code. The sheet and hypre columns are the computed ones; they sit close to that dict and are not identical. There is no Bessel closed form in the repository. Figure~\ref{fig:impact} plots the same file.
+
+\section{Discretization}
+\label{sec:disc}
+The void dataset uses a cell-centred finite-volume scheme (\texttt{voidlib.assemble}), the same structure as \texttt{fv.py}.
+
+\textbf{Grid.} $n\times n$ in the plane, $n=64$ for the dataset, $\Delta x=\Delta y=L/n$. Through the thickness, \texttt{z\_grid}: \texttt{NZ\_SI}$=2$ equal silicon cells and \texttt{NZ\_DIA}$=8$ diamond cells with geometric weights $1.5^{0},\ldots,1.5^{7}$, so the diamond cells grow away from the bond. Evaluated from that formula, the thicknesses in $\mu$m are
+\[
+5,\;5,\;12.18,\;18.27,\;27.41,\;41.11,\;61.67,\;92.50,\;138.75,\;208.12.
+\]
+Sum 610\,$\mu$m (10\,$\mu$m silicon $+$ 600\,$\mu$m diamond). Unknowns at dataset resolution: $10\times 64^2=40{,}960$.
+
+\textbf{Face conductances.} Lateral faces, conductivity uniform inside a layer, so the harmonic mean collapses:
+\begin{equation}
+C_\mathrm{lat}=k\,\Delta z.
+\label{eq:clat}
+\end{equation}
+(\texttt{fv.py} writes the harmonic mean explicitly, because $k$ can vary in the plane when $k=k(T)$.) Vertical face between cell layers $i$ and $i+1$:
+\begin{equation}
+R_v=\frac{\Delta z_i}{2k_i}+R_\mathrm{if}+\frac{\Delta z_{i+1}}{2k_{i+1}},\qquad
+C_v=\frac{\Delta x\,\Delta y}{R_v}.
+\label{eq:cv}
+\end{equation}
+$R_\mathrm{if}=1/G$ on the bond face (\texttt{Rv[i\_bond] += 1/G}) and 0 on the other vertical faces. $G$ is \eqref{eq:G}. The bottom Robin row is the diagonal term in \S\ref{sec:pde}; it does not couple to a neighbor.
+
+The discrete balance on cell $i$ is $\sum_j C_{ij}(T_i-T_j)=b_i$, with $b_i=P\Delta x\Delta y$ on the top layer and 0 elsewhere.
+
+\section{The system $Ax=b$}
+\label{sec:axb}
+\texttt{assemble} returns a CSR matrix. Each \texttt{couple(a,b,C)} writes $-C$ in both off-diagonal positions and adds $C$ to both diagonal entries, so $A$ is symmetric by construction. \texttt{fv.py}'s docstring states that each linear system is symmetric positive definite. The bottom Robin link is a positive diagonal entry to the zero coolant, so the constant mode is pinned. Positivity of $k$, $h$, and $G$ is what the code relies on; a condition number is not stored.
+
+Void contrast changes only the bond face: $R_\mathrm{if}$ grows by up to $f$ inside a void, so that vertical coupling weakens by $f$. The practical observation is in \S\ref{sec:solvers}: PCG+AMG still finishes in 9--11 iterations at $f=1000$ on every grid that was timed.
+
+Size: $N_\mathrm{unk}=n_z n^2$. Right-hand side nonzero only in the top $n^2$ entries.
+
+\section{Solvers}
+\label{sec:solvers}
+All of these appear in the code. They are not interchangeable.
+
+\subsection{hypre: PCG + BoomerAMG}
+\texttt{voidlib.hypre\_solve} and \texttt{fv.linear\_solve(..., backend="hypre")} call
+\begin{verbatim}
+hd.configure(solver="pcg", preconditioner="amg",
+             general={"statistics": "off"},
+             pcg={"relative_tol": 1e-8, "max_iter": 500})
+\end{verbatim}
+That is the whole recorded configuration. Dataset generation: 9--10 iterations, 0.167\,s/sample, 40{,}960 unknowns (\texttt{summary\_tables.md}). A later timing of 60 test maps: 177\,ms, 10 iterations.
+
+Grid refinement, same physical samples, hypre at every grid (\texttt{convergence\_*.json} via \texttt{summarize.py}):
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Grid & $\mu$m & unknowns & AMG its. & s/solve & mean $|$peak error$|$ vs finest [K] & field RMS [K] \\
+\midrule
+\multicolumn{7}{l}{\textit{20 samples, finest $256$}} \\
+16 & 200 & 2{,}560 & 9 & 0.03 & 4.51 & 0.93 \\
+32 & 100 & 10{,}240 & 9 & 0.04 & 1.57 & 0.44 \\
+64 & 50 & 40{,}960 & 10 & 0.17 & 0.84 & 0.20 \\
+128 & 25 & 163{,}840 & 9 & 0.75 & 0.24 & 0.06 \\
+256 & 12.5 & 655{,}360 & 9--10 & 3.13 & 0 & 0 \\
+\multicolumn{7}{l}{\textit{6 samples, finest $512$}} \\
+64 & 50 & 40{,}960 & 10 & 0.16 & 0.68 & 0.19 \\
+512 & 6.2 & 2{,}621{,}440 & 10 & 12.4 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Doubling the through-thickness cells at $64\times 64$ moves the peak by $-0.009$\,K on average (max 0.025\,K, 20 samples). The lateral grid, not $z$, is the discretization error that matters.
+
+\subsection{FFT layered solver and the exact FV inverse}
+\texttt{transfer} recurses the thermal impedance from the cooled bottom up through each slab (\texttt{tanh} of $k\cdot\mathrm{thickness}$) and each interface resistance. \texttt{fourier\_solve} multiplies by this impedance in Fourier space. The wavenumber is the symbol of the \textbf{5-point} stencil,
+\begin{equation}
+|k|_h=\sqrt{2-2\cos(k_x\Delta x)+2-2\cos(k_y\Delta y)}\,/\,\Delta x,
+\end{equation}
+not the continuous $|k|$. \texttt{fft\_inverse} is the exact inverse of the finite-volume matrix when $G$ is laterally uniform: a Fourier transform in the plane and a Thomas algorithm through the 10 layers. It is the perfect-bond solution stored as \texttt{T\_perfect}, and it is the preconditioner below.
+
+\subsection{FFT-preconditioned CG}
+\texttt{fft\_pcg} is CG on the full 3-D matrix, preconditioned by the uniform-bond (or tile-averaged) \texttt{fft\_inverse}, started from the perfect-bond solution. On the 300 test maps (\texttt{baselines.json} / \texttt{summary\_tables.md}):
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Iterate & peak MAE [K] & ms/map \\
+\midrule
+1 & 13.14 & 7.8 \\
+3 & 5.87 & 12.2 \\
+10 & 1.29 & 28.8 \\
+20 & 0.21 & 52.4 \\
+30 & 0.030 & 76.0 \\
+to $10^{-8}$ (60 maps) & & 254\,ms, median 98 iterations \\
+sparse direct (3 maps) & & 22\,s \\
+hypre full & reference & 177\,ms, 10 iterations \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Jacobi-preconditioned CG}
+Used for the 2-D sheet (\texttt{baselines.py}, \texttt{scipy.sparse.linalg.cg}, Jacobi diagonal, \texttt{rtol=1e-8}) and as a backend in \texttt{fv.py}. On the sheet system, three test maps, tolerance $10^{-8}$ (\texttt{sheet\_solver\_scaling.json}):
+
+\begin{center}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Grid & unknowns & Jacobi-CG its. & Jacobi-CG [s] & hypre its. / [s] \\
+\midrule
+256 & 65{,}536 & 117--165 & 0.11 & 6 / 0.21 \\
+512 & 262{,}144 & 242--337 & 1.42 & 6 / 0.49 \\
+1024 & 1{,}048{,}576 & 497--683 & 15.43 & 6--7 / 2.26 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+hypre's iteration count stays flat; Jacobi-CG's grows. The sheet model itself is not the object being tested past about 10\,$\mu$m pixels; the script says so.
+
+\subsection{The 2-D sheet model}
+\label{sec:sheet}
+From \texttt{baselines.py}. One unknown per pixel, the silicon-cell temperature $T_s$:
+\begin{equation}
+-(k t)\,\nabla_h^2 T_s + G_e(T_s-T_d)=P,
+\label{eq:sheetdisc}
+\end{equation}
+\begin{equation}
+G_e=\Big(\frac{t}{2k}+\frac{1}{G}+\frac{\Delta z_{d}}{2k_d}\Big)^{-1},
+\end{equation}
+$T_d$ the first diamond cell of the \textbf{perfect-bond} 3-D solution, frozen. The reported surface temperature adds \eqref{eq:surf}. $\nabla_h^2$ is the periodic 5-point Laplacian. 4{,}096 unknowns on the dataset grid.
+
+This is the reduction of \eqref{eq:pde} when the silicon is thin, the diamond temperature under the bond is taken from the void-free solve, and the bond-plus-half-cells are a single series resistance. It is not exact once a void changes the diamond temperature. On this stack the difference is small: peak MAE 0.038\,K, max 0.19\,K, relative $L^2$ of the fluctuation 0.003 (\texttt{summary\_tables.md}). Against hypre on the same grid, 20 samples: peak MAE 0.040\,K at 64, 0.052 at 128, 0.067 at 256 (\texttt{followup\_tables.md}). Finer grids do not make the sheet worse than the 64-grid's own discretization error (0.84\,K).
+
+Where the shortcut was pushed (\texttt{sheet\_model\_limits.json}, first 40 test samples, hypre as truth): dataset stack 0.040\,K peak MAE; diamond 1000\,W/mK, 0.051; spreader 400, 0.079; spreader 150, 0.151; diamond 100\,$\mu$m, 0.066; $h=2\times 10^4$, 0.040 (the penalty is unchanged because $h$ is a common offset); silicon 50\,$\mu$m, 0.207\,K. The thin 10\,$\mu$m film is why the sheet works. Thickening the silicon is what breaks it.
+
+Other forward baselines on the test set, peak MAE: ignore voids 17.15\,K; tile-averaged bond 17.14\,K; perfect-bond plus local flux times extra resistance (no lateral flow) 55.86\,K and the wrong sign. The last one is a negative result for a pointwise correction.
+
+\section{Measurement model and the classical inverse}
+\label{sec:meas}
+\texttt{inverse\_common.measure}, and the file's own header: assumed, not a calibrated camera. Average the true surface rise onto pixels \texttt{factor} times coarser than 50\,$\mu$m, add independent Gaussian noise of \texttt{noise} kelvin \textbf{per camera pixel}, bilinear-upsample back to $64\times 64$ with periodic ends. Factors in the training conditions: 1, 2, 4 (50, 100, 200\,$\mu$m). Noise: 0, 0.1, 0.5\,K. Nine combinations. The same draws are reused across methods via \texttt{fixed\_measurement} (seed 2026 plus the condition and the split).
+
+The inverse U-Net's three channels, from the training set only:
+\begin{equation}
+\mathrm{asinh}\big((T_\mathrm{meas}-T_0)/0.5\big),\qquad
+(P-\bar P)/\sigma_P,\qquad
+(T_0-\bar T_0)/\sigma_{T_0},
+\end{equation}
+with $P$ in W/mm$^2$ (the code divides W/m$^2$ by $10^6$).
+
+\subsection{Three classical baselines}
+Tuned per condition on the validation set (smoothing, threshold), then applied once to the test set. \texttt{inverse\_classical.py}:
+\begin{enumerate}
+\item Threshold on $T_\mathrm{meas}-T_0$, after a wrapped Gaussian smooth.
+\item The same excess divided by smoothed $P$ (an apparent extra resistance).
+\item Sheet inversion. With $T_s$ the measured field corrected by the half-cell drop, a local least-squares estimate of the bond conductance is
+\begin{equation}
+G_e=\frac{\langle (P+kt\nabla_h^2 T_s)(T_s-T_d)\rangle}{\langle (T_s-T_d)^2\rangle},
+\end{equation}
+and the void score is $-G_e$. The window is another Gaussian (\texttt{s2}).
+\end{enumerate}
+High score means ``more void-like.'' The mask is score $>$ threshold.
+
+\subsection{TV-regularized adjoint inversion}
+\texttt{inverse\_regularized.py}. Unknown $u\in[0,1]$ with $R=R_0\,1000^{u}$. Minimize
+\begin{equation}
+\frac12\sum\big(\mathrm{camera}(T_\mathrm{sheet}(u))-T_\mathrm{meas}\big)^2+\lambda\,\mathrm{TV}(u)
+\label{eq:tv}
+\end{equation}
+by L-BFGS-B with an adjoint gradient (two sparse factorizations of the 4{,}096-unknown sheet matrix per evaluation). $\lambda$ and the threshold on $u$ are chosen on validation maps. Run on the \textbf{first 100} test maps, not all 300. About 1.4\,s/map. It does not beat a tuned threshold (table in \S\ref{sec:results}).
+
+\subsection{Why the inverse is ill-posed}
+The code does not contain a uniqueness theorem. What it does show is the practical failure:
+\begin{itemize}
+\item Voids with $r\lesssim\xi$ move the surface by about a tenth of $qR_v$ or less (\S\ref{sec:voids}), and that signal sits under 0.1--0.5\,K of noise and under pixel averaging.
+\item At 0.5\,K and 50\,$\mu$m the sheet inversion's IoU falls from 0.980 (no noise) to 0.295. Differentiating a noisy field to recover $G$ amplifies the noise. Thresholding degrades much less.
+\item Many small discs are missed by every method that was run. A mask at 50\,$\mu$m is a finer object than a 200--400\,$\mu$m camera pixel: the data do not determine the cell-scale mask.
+\item The regularized inversion, which is the well-posed version people usually write, still trails the U-Net and does not clearly beat thresholding.
+\end{itemize}
+
+\section{Networks}
+\label{sec:nets}
+\subsection{U-Net used for every image task}
+\texttt{train\_void.py} and \texttt{train\_inverse.py} define the same class. Base width $c=16$. Each \texttt{block(ci,co)} is two $3\times 3$ convolutions, circular padding, GELU, no normalization. Encoder widths 16, 32, 64, then a bottleneck of width 64. Downsampling is $2\times 2$ average pooling. Decoder concatenates the skip and then a block: widths 32, 16, 16. Upsampling is bilinear, not a transposed convolution. A $1\times 1$ convolution maps to one channel. No residual blocks anywhere.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}p{0.22\textwidth}p{0.38\textwidth}p{0.32\textwidth}@{}}
+\toprule
+Task & Inputs & Output head \\
+\midrule
+Plain forward & standardized $P$, raw $V$ (2 channels) & standardized temperature; 210{,}449 parameters \\
+Residual forward & standardized $P$, raw $V$, standardized $T_0$ & standardized $T-T_0$; 210{,}593 parameters \\
+Inverse & asinh excess, standardized $P$, standardized $T_0$ & logit; 210{,}593 parameters \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The 144-parameter gap is the first convolution's extra input channel ($3\times 3\times 16$).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, align=center, font=\scriptsize, inner sep=3pt, minimum height=2.2em},
+  arr/.style={-{Stealth}, thick}]
+  \node[box] (in) {input\\2 or 3 ch.};
+  \node[box, right=4mm of in] (e1) {block\\16};
+  \node[box, right=4mm of e1] (e2) {pool, block\\32};
+  \node[box, right=4mm of e2] (e3) {pool, block\\64};
+  \node[box, right=4mm of e3] (b) {pool, block\\64};
+  \node[box, below=6mm of b] (d3) {up + skip,\\block 32};
+  \node[box, left=4mm of d3] (d2) {up + skip,\\block 16};
+  \node[box, left=4mm of d2] (d1) {up + skip,\\block 16};
+  \node[box, left=4mm of d1] (out) {$1\times 1$\\1 ch.};
+  \draw[arr] (in) -- (e1); \draw[arr] (e1) -- (e2); \draw[arr] (e2) -- (e3); \draw[arr] (e3) -- (b);
+  \draw[arr] (b) -- (d3); \draw[arr] (d3) -- (d2); \draw[arr] (d2) -- (d1); \draw[arr] (d1) -- (out);
+  \draw[arr, dashed] (e3.south) -- ++(0,-2mm) -| (d3.north);
+  \draw[arr, dashed] (e2.south) -- ++(0,-8mm) -| (d2.north);
+  \draw[arr, dashed] (e1.south) -- ++(0,-14mm) -| (d1.north);
+\end{tikzpicture}
+\caption{The one U-Net used for the plain forward map, the residual forward map, and the inverse map. Solid arrows are the main path. Dashed arrows are the skip concatenations. Channel counts are the block outputs. Average pooling and bilinear upsampling are not drawn as separate boxes.}
+\label{fig:unet}
+\end{figure}
+
+The forward ``residual'' model predicts the correction and adds back $T_0$. It is a residual \emph{target}, not a ResNet.
+
+\subsection{Sparse-sensor MLP}
+\texttt{sparse\_sensors.py}. For $d$ sensors: Linear$(d,32)$, GELU, Linear$(32,32)$, GELU, Linear$(32,1)$. No convolution, no normalization, no weight decay. Inputs are the sensor residuals (measured minus the perfect-bond reading), standardized by the training mean and standard deviation. Output is the void-induced peak rise in kelvin. One hidden width, two hidden layers, one seed per configuration inside that script.
+
+\section{Loss, regularization, optimization}
+\label{sec:loss}
+\subsection{Forward}
+Target $Y=(T_\star-\bar T_\star)/\sigma$ on the training slice, where $T_\star=T$ (plain) or $T-T_0$ (residual). The loss is mean squared error on that standardized field,
+\begin{equation}
+\mathcal{L}=\frac{1}{|\mathrm{batch}|}\sum\big(f_\theta(X)-Y\big)^2.
+\end{equation}
+The checkpoint is \textbf{not} chosen on $\mathcal{L}$. It is chosen on the validation mean squared error of the reconstructed temperature in K$^2$. Adam, learning rate $2\times 10^{-3}$, cosine decay over the epoch budget, batch 32, no weight decay in the constructor (PyTorch's default is zero). Step budget 1425, so the epoch count is $\mathrm{round}(1425/\lceil n_\mathrm{train}/32\rceil)$. For 1800 maps that is 25 epochs (57 steps each). For 200 maps it is many more epochs of the same 1425 steps. No noise augmentation on the forward task. Seeds 0 and 1 for the 1800-map runs; seed 0 for the 200-map runs.
+
+\subsection{Inverse}
+\begin{equation}
+\mathcal{L}=\mathrm{BCEWithLogits}\big(f_\theta(X),\,V\big),
+\end{equation}
+$V$ the cell void fraction in $[0,1]$, not a hard label. Mask at logit $>0$, i.e.\ probability $>1/2$.
+
+Regularization that \emph{is} in the code: every epoch, each training sample is assigned one of the run's measurement conditions at random and the noise is redrawn (\texttt{train\_inputs}). There is no geometric augmentation and no weight decay. The checkpoint maximizes validation IoU. For a mixed run the validation score is the mean IoU on three conditions only: $(0\,\mathrm{K},\,50\,\mu\mathrm{m})$, $(0.1\,\mathrm{K},\,100\,\mu\mathrm{m})$, $(0.5\,\mathrm{K},\,200\,\mu\mathrm{m})$, evaluated every other epoch. Same Adam, $2\times 10^{-3}$, cosine, batch 32, 1425 steps, 25 epochs on 1800 maps.
+
+Recorded best epochs: mixed seeds 0, 2, 3 at epoch 25, seed 1 at epoch 22. Variable-resistance seeds 0 and 2 at 25, seed 1 at 24. Single-condition runs (0.5\,K at 50\,$\mu$m, and at 200\,$\mu$m), seed 0, both epoch 25. Wall time about 1050--1130\,s on one thread.
+
+\section{Data, splits, metrics}
+\label{sec:data}
+\texttt{make\_void\_data.py}. Seed 2026. Sample $i$ is a function of $(\mathrm{seed}, i)$ only. Power: background 0.3--0.8\,W/mm$^2$, 3--6 blocks, 2--8 Gaussian spots, rasterized at $4\times$ supersampling. Voids: discs placed until the target area is met, or none. Then \texttt{power\_scale} multiplies $P$ so the conventional-stack peak rise equals the draw in $[40,60]$\,K. \texttt{solve\_sample} builds $P$, $V$, hypre $T$, and FFT $T_\mathrm{perfect}$.
+
+Split (\texttt{metrics.py}): train 0--1799, validation 1800--2099, test 2100--2399. The forward runs may train on only the first $n_\mathrm{train}$ of the training slice; validation and test stay the same.
+
+Forward metrics (\texttt{metrics}): peak MAE, bias, 90th percentile and max of $|$peak error$|$; field MAE; median relative $L^2$ of the fluctuation about the sample mean; the same relative error in wavenumber bands 1--3, 4--10, and $\ge 11$ per tile; and peak MAE binned by the void penalty.
+
+Inverse metrics (\texttt{score}): pooled IoU of the mask $V>1/2$; precision; recall; the fraction of flagged pixels inside void-free samples; per-disc detection (mean of the predicted mask on the disc $\ge 1/2$), overall and in bins of $r/\xi$.
+
+Variable-resistance temperatures: \texttt{voids\_varres.npz}, samples 0--2099 only (train and validation). The test set for that comparison is the original test power maps, re-solved in \texttt{inverse\_robustness\_data.py} at 300$\times$ and 3000$\times$, plus ellipses (same area, aspect 1.5--3) and irregular blobs (smoothed noise, 2--15\% area) at 1000$\times$.
+
+\section{Results}
+\label{sec:results}
+\subsection{Forward: the negative result, and the shortcut}
+Test set, 300 samples, error against the 64-grid hypre field. Selected rows from \texttt{summary\_tables.md}.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Method & peak MAE [K] & peak bias [K] & rel.\ $L^2$ & ms/map \\
+\midrule
+Ignore voids & 17.15 & $-17.15$ & 0.999 & 2.3 \\
+Averaged bond & 17.14 & $-17.14$ & 0.999 & 2.6 \\
+Pointwise extra resistance & 55.86 & $+55.86$ & 2.22 & 2.3 \\
+2-D sheet, Jacobi-CG & 0.038 & $+0.038$ & 0.003 & 5.7 \\
+FFT-PCG, 10 iterations & 1.29 & $+0.09$ & 0.177 & 28.8 \\
+U-Net plain, 1800, seed 0 & 0.91 & $+0.59$ & 0.131 & 7.6 \\
+U-Net plain, 1800, seed 1 & 0.69 & $+0.36$ & 0.106 & 6.0 \\
+U-Net plain, 200, seed 0 & 1.05 & $+0.35$ & 0.123 & 7.8 \\
+U-Net residual, 1800, seed 0 & 0.51 & $+0.02$ & 0.079 & 9.5 \\
+U-Net residual, 1800, seed 1 & 0.54 & $-0.02$ & 0.078 & 9.3 \\
+U-Net residual, 200, seed 0 & 0.64 & $-0.13$ & 0.072 & 9.2 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The sheet model is about 15 times more accurate on the peak than the better residual network, and it uses no training set. The networks' error is concentrated at high wavenumber (relative band error $\sim 0.4$--0.6 for wavenumbers $\ge 11$, against 0.013 for the sheet). An ideal low-pass of the true voided field at cutoff 3 per tile moves the peak by $-34\%$; the perfect-bond field only moves by $-6\%$. Voids are the high-wavenumber part of the field, and that is the part the U-Net misses.
+
+By void penalty, residual 1800 seed 0, peak MAE: 0.08\,K when the penalty is $<1$\,K ($n=30$), 0.27\,K for 1--10\,K ($n=111$), 0.55\,K for 10--25\,K ($n=83$), 0.97\,K above 25\,K ($n=76$). The sheet's corresponding numbers are 0.001, 0.014, 0.039, 0.086.
+
+\subsection{Inverse: nine conditions}
+Pooled IoU, 300 test samples. ``U-Net, all'' in the follow-up table is the first mixed network; the four-seed mean is from \texttt{inverse\_robustness\_tables.md}.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Noise & pixel & thr.\ $\Delta T$ & $\Delta T/P$ & sheet inv. & U-Net 4-seed mean & one-condition U-Net \\
+\midrule
+0 & 50\,$\mu$m & 0.924 & 0.953 & \textbf{0.980} & 0.957 & not run \\
+0.1 & 50 & 0.896 & 0.911 & 0.729 & \textbf{0.956} & not run \\
+0.5 & 50 & 0.831 & 0.854 & 0.295 & 0.931 & 0.935 \\
+0 & 100 & 0.834 & 0.883 & 0.911 & 0.951 & not run \\
+0.1 & 100 & 0.833 & 0.880 & 0.530 & 0.946 & not run \\
+0.5 & 100 & 0.787 & 0.784 & 0.202 & 0.892 & not run \\
+0 & 200 & 0.702 & 0.759 & 0.760 & 0.908 & not run \\
+0.1 & 200 & 0.702 & 0.756 & 0.372 & 0.897 & not run \\
+0.5 & 200 & 0.671 & 0.671 & 0.052 & 0.809 & 0.823 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Seed ranges at the two ends: at 0.5\,K and 50\,$\mu$m, IoU 0.926--0.933; at 0.5\,K and 200\,$\mu$m, 0.804--0.812. With no noise and 50\,$\mu$m pixels the sheet inversion is the best method (IoU 0.980) and it finds every disc. At 0.5\,K the U-Net's lead is the small and moderate discs: $r/\xi\in[0.75,1)$ detection 0.89--0.93 against 0.38 for the best threshold, while both methods find essentially every disc above $1.5\xi$. False-alarm pixel share on void-free samples stays below $10^{-3}$ for the U-Net.
+
+\subsection{Regularized baseline, first 100 test maps}
+\begin{center}
+\small
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Noise & pixel & best threshold & TV inversion & U-Net mean (all 300; $\sim$7\,ms) \\
+\midrule
+0.1\,K & 50\,$\mu$m & 0.911 & 0.877 (1.4\,s) & 0.955 \\
+0.5\,K & 50 & 0.853 & 0.810 (1.4\,s) & 0.931 \\
+0.5\,K & 200 & 0.675 & 0.660 (1.5\,s) & 0.810 \\
+\bottomrule
+\end{tabular}
+\end{center}
+The U-Net column is the four-seed mean on the full test set, so it is not the identical 100 maps. The ordering is the same on the overlap the script printed.
+
+\subsection{Void resistance and unseen shapes}
+IoU. ``1000$\times$ nets'' are the four mixed seeds. ``100--3162$\times$ nets'' are three seeds trained with $f$ redrawn per sample. Nothing was retuned for the off-distribution rows except the column that says so. Full grid: \texttt{inverse\_robustness\_tables.md}. A condensed slice:
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Voids & noise, pixel & best threshold & 1000$\times$ nets & 100--3162$\times$ nets \\
+\midrule
+discs, 1000$\times$ & 0.1\,K, 50\,$\mu$m & 0.911 & 0.956 & 0.948 \\
+discs, 1000$\times$ & 0.5\,K, 50 & 0.854 & 0.931 & 0.922 \\
+discs, 300$\times$ & 0.1\,K, 50 & 0.885 & 0.815 & 0.945 \\
+discs, 300$\times$ & 0.5\,K, 50 & 0.767 & 0.778 & 0.901 \\
+discs, 3000$\times$ & 0.5\,K, 50 & 0.855 & 0.893 & 0.927 \\
+ellipses, 1000$\times$ & 0.1\,K, 50 & 0.890 & 0.892 & 0.884 \\
+ellipses, 1000$\times$ & 0.5\,K, 50 & 0.813 & 0.864 & 0.860 \\
+blobs, 1000$\times$ & 0.1\,K, 50 & 0.836 & 0.854 & 0.840 \\
+blobs, 1000$\times$ & 0.5\,K, 50 & 0.713 & 0.797 & 0.796 \\
+blobs, 1000$\times$ & 0.5\,K, 200 & 0.488 & 0.571 & 0.572 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Training on a range of $f$ recovers the 300$\times$ rows and does not hurt the 1000$\times$ rows much. Ellipses and blobs were never in training. The U-Net still leads the untuned thresholds, but the lead shrinks, and at 0.1\,K on ellipses the threshold is essentially tied (0.890 vs 0.892). A claim about non-disc voids is not supported by a large gap.
+
+\subsection{Void impact}
+\texttt{void\_impact\_summary.txt}, sheet model at 256, all 1{,}339 test discs. Marginal centre rise (the void added to the other voids of its sample): median 4.41\,K, 22\% below 2\,K, 44\% at least 5\,K. Marginal change in the \textbf{tile peak}: median 0, 84\% below 2\,K, 11\% at least 5\,K. By radius the median peak change is 0 in every bin. Most voids that are locally hot do not move the tile peak, because the peak is already set by a hotter spot.
+
+The lead set is discs a majority of the four seeds find and the best classical method misses. At 0.5\,K and 50\,$\mu$m that set has 141 discs, local-rise median 2.23\,K (43\% below 2\,K), and 99\% of them move the tile peak by less than 2\,K. At 0.5\,K and 200\,$\mu$m the lead set has 136 discs, local median 5.15\,K, and 88\% still move the peak by less than 2\,K. The voids the network adds are mostly not the ones that set the tile maximum. Figure~\ref{fig:impact}.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{../figures/void_impact.pdf}
+\caption{Left: centre rise under uniform 1\,W/mm$^2$ heating, as a fraction of $qR_v$, from \texttt{claude\_uniform.json}. Markers differ (circles, squares, crosses), so the panel remains readable in grayscale. Middle and right: the 0.5\,K, 50\,$\mu$m lead set. Dashed curves are the tile-peak rise; solid curves are the local rise.}
+\label{fig:impact}
+\end{figure}
+
+\subsection{Wafer-scale pixels, zero-shot}
+\label{sec:wafer}
+\texttt{wafer\_screen.py}. Camera arithmetic, taking a 640-pixel width as an input: $33\,\mathrm{mm}/640=51.6\,\mu$m, $26\,\mathrm{mm}/640=40.6\,\mu$m, $200\,\mathrm{mm}/640=312.5\,\mu$m. Assumed there: one frame, the field of view fills the sensor, square pixels, no distortion, no lid blur. 300\,$\mu$m does not divide 3.2\,mm. The pitches that do are 200\,$\mu$m (16 pixels), 266.7\,$\mu$m (12), 320\,$\mu$m (10, the stand-in for 312.5), and 400\,$\mu$m (8). A 3.2\,mm tile is then 8 to 16 pixels across. A void of one healing length is about one pixel. A larger die would not make that void localizable at this pitch. It was not run: a 26$\times$33\,mm domain at 50\,$\mu$m is on the order of the 2.6-million-unknown solve (12\,s each), times 2{,}400 maps.
+
+The four existing networks, trained only through 200\,$\mu$m, scored as-is. Classical thresholds were retuned on the validation set for each new pitch. The 200\,$\mu$m row reproduces the old 0.5\,K numbers (0.809 vs 0.671).
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Pitch & IoU at 0\,K & at 0.1\,K & at 0.5\,K \\
+\midrule
+200\,$\mu$m & 0.908 vs 0.760 & 0.897 vs 0.756 & 0.809 vs 0.671 \\
+267\,$\mu$m & 0.818 vs 0.671 & 0.810 vs 0.669 & 0.727 vs 0.594 \\
+320\,$\mu$m & 0.729 vs 0.605 & 0.725 vs 0.603 & 0.652 vs 0.540 \\
+400\,$\mu$m & 0.594 vs 0.510 & 0.589 vs 0.507 & 0.531 vs 0.467 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+U-Net IoU is the four-seed mean and is higher in every cell. There are 208 test discs that move the tile peak by at least 2\,K (median local rise 15.2\,K). Who finds them:
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Pitch, noise & net finds & classical finds & only the net & neither \\
+\midrule
+200\,$\mu$m, 0.5\,K & 207 & 191 & 16 & 1 \\
+320\,$\mu$m, 0\,K & 205 & 185 & 20 & 3 \\
+320\,$\mu$m, 0.5\,K & 198 & 203 & 1 & 4 \\
+400\,$\mu$m, 0\,K & 198 & 174 & 24 & 10 \\
+400\,$\mu$m, 0.5\,K & 182 & 195 & 3 & 10 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At 320\,$\mu$m and 0.5\,K the threshold finds more of the peak-moving discs than the network. The 98 discs only the network finds there have local median 3.3\,K, and one of them moves the peak by $\ge 2$\,K.
+
+\subsection{Retrain on the coarse pitches, one seed}
+\label{sec:wafer-retrain}
+\texttt{train\_wafer\_unet.py}, results in \texttt{train\_wafer\_unet\_seed0.json} and \texttt{wafer\_retrain\_seed0.json}. Seed 0 only. Same U-Net (210{,}593 parameters), same 1425 steps, same Adam schedule, same BCE-with-logits loss. The nine original conditions stay, and 267, 320, and 400\,$\mu$m are added at the same three noise levels (18 conditions in all). Each training sample still draws one condition at random each epoch. The checkpoint rule is unchanged: mean validation IoU on $(0\,\mathrm{K},50\,\mu\mathrm{m})$, $(0.1\,\mathrm{K},100\,\mu\mathrm{m})$, $(0.5\,\mathrm{K},200\,\mu\mathrm{m})$. Best epoch 25, that validation IoU 0.897, wall time 1027\,s on one thread. The original mixed seed 0, trained without the coarse pitches, had validation IoU 0.907 at epoch 25. The coarse pitches use the area-weighted camera of \texttt{wafer\_screen.py}. The original nine still use \texttt{measure}.
+
+This is \textbf{one seed against the four-seed zero-shot means}. A gap smaller than the four-seed spread is not a measured cost.
+
+On the original nine conditions the new seed sits slightly under the four-seed mean, and on the 50 and 100\,$\mu$m rows it sits under the four-seed minimum:
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Noise & pixel & this seed & four-seed mean & four-seed range \\
+\midrule
+0 & 50\,$\mu$m & 0.949 & 0.957 & 0.955--0.960 \\
+0.1 & 50 & 0.948 & 0.956 & 0.954--0.958 \\
+0.5 & 50 & 0.924 & 0.931 & 0.926--0.933 \\
+0 & 100 & 0.937 & 0.951 & 0.945--0.954 \\
+0.1 & 100 & 0.934 & 0.946 & 0.943--0.949 \\
+0.5 & 100 & 0.885 & 0.892 & 0.889--0.895 \\
+0 & 200 & 0.904 & 0.908 & 0.894--0.913 \\
+0.1 & 200 & 0.893 & 0.897 & 0.886--0.902 \\
+0.5 & 200 & 0.803 & 0.809 & 0.804--0.812 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The drop is about 0.007 to 0.014 IoU. At 200\,$\mu$m the seed is inside the old range, or 0.001 under it. Part of a 0.01 gap can be the luck of one seed; the validation comparison at the same seed index (0.897 vs 0.907) points the same way.
+
+On the wafer pitches, same classical thresholds as \S\ref{sec:wafer} (not retuned), IoU of this seed against the four-seed zero-shot mean:
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Pitch & 0\,K & 0.1\,K & 0.5\,K \\
+\midrule
+267\,$\mu$m & 0.862 vs 0.818 & 0.847 vs 0.810 & 0.742 vs 0.727 \\
+320\,$\mu$m & 0.815 vs 0.729 & 0.801 vs 0.725 & 0.692 vs 0.652 \\
+400\,$\mu$m & 0.718 vs 0.594 & 0.703 vs 0.589 & 0.592 vs 0.531 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The gain is largest with no noise (up to $+0.12$ at 400\,$\mu$m) and about half of that at 0.5\,K. Classical IoU is unchanged, so the lead over the threshold widens. It does not change who finds the 208 discs that move the tile peak by at least 2\,K, at the noise level used for the zero-shot conclusion:
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Pitch, noise & this seed & classical & only this seed & neither \\
+\midrule
+320\,$\mu$m, 0\,K & 206 & 185 & 21 & 2 \\
+320\,$\mu$m, 0.5\,K & 201 & 203 & 1 & 4 \\
+400\,$\mu$m, 0\,K & 205 & 174 & 31 & 3 \\
+400\,$\mu$m, 0.5\,K & 187 & 195 & 3 & 10 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At 320\,$\mu$m and 0.5\,K the threshold still finds more of those discs (203 against 201). The one disc only this seed finds has a local rise of 6.8\,K. At 400\,$\mu$m and 0.5\,K the threshold again finds more (195 against 187); the three discs only the seed finds have local-rise median 3.3\,K. With no noise the seed uniquely finds 21 of the 208 at 320\,$\mu$m and 31 at 400\,$\mu$m, close to the zero-shot counts (20 and 24). Training on the coarse pixels improves the mask score. It does not, at 0.5\,K, take the peak-moving discs away from the threshold.
+
+\subsection{Sparse sensors}
+\label{sec:sparse}
+\texttt{sparse\_sensors.py}. Assumption: point samples of the top temperature on a regular grid, plus the same noise levels. Spacing $3.2/n_\mathrm{side}$ mm for $n_\mathrm{side}=1,2,3,4$ (1, 4, 9, 16 sensors). The region is the whole tile. The target is $\max T-\max T_\mathrm{perfect}$. ``Degraded'' means that rise is at least 5\,K (73\% of the test set; median rise 11.5\,K, standard deviation 17.7\,K).
+
+Classical: residual at the sensors, then a ridge fit of the max residual or of the whole residual vector, $\lambda$ chosen on the validation MAE. The MLP uses the same residuals. Power errors at test time, for both: a per-sample scale of standard deviation 0.10, and a power map blurred by 0.5\,mm (10 pixels) with $T_0$ recomputed from the finite-volume operator (checked against the stored perfect-bond field to $5\times 10^{-7}$\,K).
+
+Predicting the training median is already off by 12.59\,K (the mean predictor by 14.15\,K). With exact power and no noise: 1 sensor, ridge MAE 13.96\,K, MLP 12.40\,K; 9 sensors, 12.54 and 11.53; 16 sensors, 12.10 and 11.38. Balanced accuracy at the 5\,K cut is about 0.7 for the threshold and not better for the MLP. A 10\% scale error and the 0.5\,mm blur do not open a gap of more than about 1\,K. Nine sensors, no noise: correlation of the max residual with the peak rise is 0.42, and the median of that max residual is 0.36\,K.
+
+One extra placement, not a grid: a single sensor on the cell where $T_0$ is highest. Correlation 0.69, but the median excess at that cell is $5\times 10^{-4}$\,K. Ridge MAE 10.80\,K, MLP 10.66\,K, balanced accuracy 0.87 for both. The void that raises the peak is usually not under the perfect-bond hot spot, so the reading there is almost the perfect-bond value, and neither fit recovers an 11\,K rise.
+
+\section{What is still open}
+\label{sec:open}
+From the code, not from a conversation:
+\begin{itemize}
+\item The void parameters and the three layer thicknesses are assumptions. Ali is the person who would replace them.
+\item Whether the quantity that matters is the tile peak or the temperature of the transistor on the void. The impact measurement says those are different discs.
+\item Non-disc voids. The ellipse and blob rows are the evidence so far. A mixed-shape training run is not in the result files.
+\item A real sensor floorplan and a real wafer-camera noise are not in the inputs. The sparse and wafer sections say what they assumed.
+\item The regularized inversion was run on 100 maps and three conditions. Extending it does not, on those 100, look like it will pass the U-Net.
+\item hypre's AMG parameters beyond the \texttt{configure} call above were not pinned. Quoting a specific coarsening type would be an invention.
+\item One inverse seed was retrained with 267, 320, and 400\,$\mu$m added (\S\ref{sec:wafer-retrain}). The 256-grid retrain of the inverse net was not run.
+\end{itemize}
+
+\appendix
+\section{Code that produces the numbers}
+Each listing is the file that was on this machine when the document was built. Plotting scripts are omitted unless they also compute a result. \texttt{fig\_void\_impact.py} only plots \texttt{claude\_uniform.json} and is omitted; the numbers are computed in \texttt{void\_impact.py}.
+
+\input{listings}
+\end{document}

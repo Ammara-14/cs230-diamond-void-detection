@@ -1,0 +1,169 @@
+\documentclass[20pt,margin=6mm,innermargin=5mm,colspace=8mm,blockverticalspace=4mm]{tikzposter}
+\geometry{paperwidth=30in,paperheight=20in}
+\makeatletter
+\AtBeginDocument{%
+  \setlength{\TP@visibletextwidth}{\textwidth-2\TP@innermargin}%
+  \setlength{\TP@visibletextheight}{\textheight-2\TP@innermargin}%
+}
+\makeatother
+\usepackage{amsmath,booktabs,graphicx}
+\usetikzlibrary{positioning}
+\definecolorpalette{Stanford}{
+    \definecolor{colorOne}{HTML}{8C1515}
+    \definecolor{colorTwo}{HTML}{2E2D29}
+    \definecolor{colorThree}{HTML}{F4F4F4}
+}
+\usetheme{Default}
+\definecolor{Cardinal}{HTML}{8C1515}
+\definecolor{CoolGrey}{HTML}{4D4F53}
+\definecolor{Fog}{HTML}{F4F4F4}
+\usecolorstyle[colorOne=Fog,colorTwo=Cardinal,colorThree=Fog]{Default}
+\usetitlestyle[innersep=6mm,titletoblockverticalspace=6mm]{Filled}
+\useblockstyle{Default}
+\makeatletter
+\gdef\TP@maketitle{%
+    \centering
+    \vbox{%
+    \@titlegraphic
+        \\[\TP@titlegraphictotitledistance]
+        \centering
+        \color{titlefgcolor}
+        {\bfseries \Huge \@title \par}
+        \vspace*{0.35em}
+        {\huge \@author \par}
+        \vspace*{0.25em}
+        {\LARGE \@institute}
+    }%
+}
+\makeatother
+
+\title{[Ammar: title]}
+\author{Ammar Alali}
+\institute{CS 230 \quad Stanford University \quad [Ammar: coauthors]}
+
+\newcommand{\ph}[1]{\textcolor{Cardinal}{\textbf{[Ammar: #1]}}}
+\newcommand{\lab}[1]{{\footnotesize #1}}
+
+\begin{document}
+\maketitle
+\begin{columns}
+\column{0.32}
+
+\block{Problem / motivation}{
+\ph{2--3 bullets}\\[0.4em]
+\lab{conventional peak rise 50.0 K;
+diamond, perfect bond 11.2 K;
+diamond with voids 30.4 K;
+void-penalty median 12.9 K, p95 57.9 K, max 116.5 K;
+14.8\% of samples: voided diamond peak above conventional}
+}
+
+\block{Data}{
+\ph{2--3 bullets}\\[0.3em]
+\lab{2{,}400 maps (1{,}800 / 300 / 300);
+tile 3.2 mm; grid \(64\times 64\); 50 \(\mu\)m;
+\(f=1000\) (assumption); \(\xi=155\,\mu\)m;
+disc radius 75--400 \(\mu\)m; area fraction 0.02--0.15;
+9.4\% void-free}\\[0.4em]
+\begin{tikzpicture}[font=\footnotesize, every node/.style={align=center}]
+  \draw[fill=colorThree] (0,0) rectangle (6.2,0.55) node[midway] {coolant, \(h=10^{5}\)};
+  \draw[fill=blue!15] (0,0.55) rectangle (6.2,2.15) node[midway] {diamond 600 \(\mu\)m\\ \(k=2000\)};
+  \draw[fill=Cardinal!25] (0,2.15) rectangle (6.2,2.55) node[midway] {bond \(R_0\) or \(1000 R_0\)};
+  \draw[fill=orange!25] (0,2.55) rectangle (6.2,3.15) node[midway] {Si 10 \(\mu\)m, \(k=120\)};
+  \draw[->, thick] (3.1,3.15) -- (3.1,3.7) node[above] {\(P(x,y)\)};
+  \node[rotate=90] at (-0.35,1.6) {periodic};
+  \node[rotate=90] at (6.55,1.6) {periodic};
+\end{tikzpicture}
+}
+
+\block{hypredrive}{
+\centering
+\includegraphics[width=\linewidth]{figures/hypre_scaling.pdf}\\
+\lab{PCG + BoomerAMG; relative tol \(10^{-8}\); max 500 iterations;
+9--11 iterations from 2{,}560 to 2.6M unknowns;
+40{,}960 unknowns: 0.17 s, 9--10 iterations;
+2-D sheet, 1.0M unknowns: hypre 6--7 it / 2.3 s, Jacobi-CG 500--680 it / 15 s}
+}
+
+\column{0.36}
+
+\block{Features / method}{
+\ph{2 bullets}\\[0.15em]
+{\scriptsize
+\(\nabla\cdot(k\nabla T)=0\)\\
+top: flux \(P\);\quad \(T_\mathrm{surf}=T_0+P\,\Delta z_0/(2k_0)\)\\
+sides: periodic;\quad bottom: \(-k\partial_z T=hT\)\\
+\(G=(1-V)/R_0+V/(f R_0)\)\\
+\(C_\mathrm{lat}=k\Delta z\),\quad \(C_v=\Delta x\Delta y/R_v\)\\
+\(R_v=\Delta z_i/(2k_i)+R_\mathrm{if}+\Delta z_{i+1}/(2k_{i+1})\)\\
+\(R_\mathrm{if}=1/G\) on the bond face\\
+\(Ax=b\),\quad \(b=P\Delta x\Delta y\) on the top cells\\
+\(\xi=\sqrt{k_\mathrm{Si}\,t_\mathrm{Si}\,f R_0}\)\\[0.2em]
+rise above coolant; \(45^\circ\)C unused in the linear assembly\\
+\(A\): symmetric; \(10\times n^2\) unknowns\\
+sheet: \(-(kt)\nabla_h^2 T_s+G_e(T_s-T_d)=P\); \(T_d\) frozen, perfect bond\\
+Kirchhoff / Picard: not on this dataset (12.8 mm \(k(T)\) stack only)
+}
+}
+
+\block{Models}{
+{\scriptsize input \(\to\) enc 16 / 32 / 64 \(\to\) bottleneck 64 \(\to\) dec + skips \(\to\) 1 ch.\\
+\(3\times 3\), circular pad, GELU, avg-pool, bilinear up, no norm}\\[0.25em]
+{\scriptsize
+\(\mathcal{L}_\mathrm{fwd}=\mathrm{MSE}(f(X),Y),\quad Y=(T_\star-\bar T_\star)/\sigma\)\\
+\(\mathcal{L}_\mathrm{inv}=\mathrm{BCE\text{-}with\text{-}logits}(f(X),V)\)
+}
+\lab{plain: \((P,V)\to T\), 210{,}449 params;
+residual: \((P,V,T_0)\to T-T_0\), 210{,}593;
+inverse channels: \(\mathrm{asinh}((T_m-T_0)/0.5)\), \(P\), \(T_0\);
+mask at logit \(>0\);
+Adam \(2\times 10^{-3}\), cosine, batch 32, 1{,}425 steps, no weight decay;
+noise and condition redrawn each epoch;
+checkpoint: val MSE (forward), val IoU (inverse).
+MLP (sparse): Linear--GELU 32--32--1.}\\[0.3em]
+\ph{2 bullets on the measurement model}
+}
+
+\column{0.32}
+
+\block{Results}{
+\centering
+\includegraphics[width=\linewidth,height=1.22in,keepaspectratio]{figures/iou_vs_noise.pdf}\\[-0.15em]
+{\scriptsize cardinal = U-Net, blue = classical; solid 50 \(\mu\)m, dashed 100 \(\mu\)m, dotted 200 \(\mu\)m}\\[0.15em]
+{\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+peak MAE [K] & sheet & plain U-Net & residual U-Net \\
+\midrule
+test, 1{,}800 maps & \textcolor{Cardinal}{0.038} & 0.69--0.91 & 0.51--0.54 \\
+\bottomrule
+\end{tabular}
+}\\[0.2em]
+\includegraphics[width=\linewidth,height=0.82in,keepaspectratio]{figures/example_maps.pdf}\\
+\lab{test index 2199; noise 0.5 K; 50 \(\mu\)m; U-Net mixed seed 0; classical \(\Delta T/P\)}\\
+\includegraphics[width=\linewidth,height=0.88in,keepaspectratio]{figures/void_impact.pdf}\\
+\includegraphics[width=\linewidth,height=1.22in,keepaspectratio]{figures/wafer_208.pdf}\\
+\lab{0.5 K. Dashed line = 208.
+Retrain seed 0 vs four-seed zero-shot: original-nine IoU drop \(\approx 0.01\);
+320 \(\mu\)m IoU 0.692 vs 0.652.}
+}
+
+\block{Discussion}{
+\ph{3 bullets}\\[0.3em]
+\lab{forward peak MAE: sheet 0.038 K, residual U-Net 0.51 K;
+inverse IoU, 0.5 K, 50 \(\mu\)m: U-Net 0.931, threshold 0.854, sheet inversion 0.295;
+TV inversion (100 maps): 0.810 vs threshold 0.853;
+lead-set, 0.5 K, 50 \(\mu\)m: 141 discs, local median 2.2 K, 99\% move the tile peak \(<2\) K;
+wafer 320 \(\mu\)m, 0.5 K, of 208: U-Net 198, classical 203;
+sparse MAE: median predictor 12.6 K, ridge \(\approx 12\)--14 K, MLP \(\approx 1\) K lower}
+}
+
+\block{Future work}{
+\ph{3 bullets}\\[0.3em]
+\lab{not run: mixed shapes; 256-grid retrain.
+TV inversion: 100 maps, 3 conditions.
+Open: void \(f\), thicknesses, sensor map, camera noise.}
+}
+
+\end{columns}
+\end{document}

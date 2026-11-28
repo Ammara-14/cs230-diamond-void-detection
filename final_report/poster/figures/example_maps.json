@@ -1,0 +1,8 @@
+{
+ "test_index": 2199,
+ "penalty_K": 29.215798377990723,
+ "noise_K": 0.5,
+ "pixel_um": 50,
+ "unet": "mixed seed 0",
+ "classical": "dT_over_power"
+}
