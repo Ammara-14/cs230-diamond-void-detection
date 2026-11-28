@@ -8,7 +8,7 @@ Run from this directory with the environment built during the assessment:
     PY="${PY:-python}"
     export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
-| step | command | time on this machine |
+| step | command | recorded wall time |
 |---|---|---|
 | dataset (hypre through hypredrive) | `$PY make_void_data.py 0 800` (and `800 1600`, `1600 2400`), then `$PY make_void_data.py merge` | 3 min per part |
 | non-learned baselines | `$PY baselines.py` | 3 min |
@@ -23,7 +23,7 @@ Split: samples 0-1799 train, 1800-2099 validation, 2100-2399 test.
 
 ## Follow-up checks (Nov 13)
 
-| step | command | time on this machine |
+| step | command | recorded wall time |
 |---|---|---|
 | 2-D shortcut against 3-D on finer grids | `$PY followup_shortcut_fine_grids.py 20 256` and `$PY followup_shortcut_fine_grids.py 6 512` | 2 and 4 min |
 | grid error for other void resistances | `$PY followup_refinement_vs_void_resistance.py 20` | 7 min |
@@ -37,7 +37,7 @@ The measurement model of the inverse check (noise level, camera pixel) is assume
 
 ## Robustness of the inverse check (Nov 13, midday)
 
-| step | command | time on this machine |
+| step | command | recorded wall time |
 |---|---|---|
 | three more seeds of the all-conditions network | `./run_inverse_seeds.sh` | 18 min, three cores |
 | test sets with unseen void types | `$PY inverse_robustness_data.py` | 4 min |

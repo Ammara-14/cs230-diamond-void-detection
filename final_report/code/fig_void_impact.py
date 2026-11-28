@@ -19,7 +19,7 @@ CLAIM_F = np.array([0.13, 0.21, 0.56, 0.80])
 
 z = np.load(OUT + "/void_labels.npz")
 a = np.load(OUT + "/void_impact.npz")
-uni = json.load(open(OUT + "/claude_uniform.json"))
+uni = json.load(open(OUT + "/uniform_claim.json"))
 rxi = z["radius"] / vl.HEALING_LENGTH
 best = z["best_method"]
 

@@ -123,7 +123,7 @@ python void_impact.py summary
 python fig_void_impact.py
 ```
 
-`check` writes `final_report/results/claude_uniform.json`. `label` writes `void_labels.npz`. `sweep` writes `void_impact.npz` and `sheet_vs_hypre_spot.json`. `summary` writes `void_impact_summary.json` and `void_impact_summary.txt`. `fig_void_impact.py` writes `final_report/figures/void_impact.pdf` and `void_impact.png`.
+`check` writes `final_report/results/uniform_claim.json`. `label` writes `void_labels.npz`. `sweep` writes `void_impact.npz` and `sheet_vs_hypre_spot.json`. `summary` writes `void_impact_summary.json` and `void_impact_summary.txt`. `fig_void_impact.py` writes `final_report/figures/void_impact.pdf` and `void_impact.png`.
 
 Wafer screen and the rescore of the seed-0 retrain, from `final_report/code`:
 

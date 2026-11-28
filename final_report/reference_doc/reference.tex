@@ -12,7 +12,7 @@
 \setcounter{tocdepth}{2}
 \emergencystretch=3em
 \title{Technical reference:\\thin-silicon-on-diamond bond voids}
-\author{Private study notes, assembled from the code and result files on this machine}
+\author{Notes assembled from the code and the result files}
 \date{27 November 2026}
 \begin{document}
 \maketitle
@@ -30,7 +30,7 @@ Listing paths are relative to this directory.
 \item Two different problems share a stack. The void dataset is a \textbf{3.2\,mm} periodic tile at \textbf{50\,$\mu$m} (64$\times$64). The earlier nonlinear study is a \textbf{12.8\,mm} tile at \textbf{200\,$\mu$m}, with no voids. Do not mix their errors or their timings.
 \item The linear solves are for the \textbf{temperature rise above the coolant}. \texttt{T\_COOLANT\_C = 45} is defined in \texttt{voidlib.py} and is not used in \texttt{assemble}. Adding 45\,$^\circ$C is an interpretation, not something the matrix does. The nonlinear code does use \texttt{T\_COOLANT = 318.15\,K}.
 \item Power is scaled, per sample, so the \textbf{conventional} stack's peak rise is uniform on $[40,60]$\,K. That is an assumption (\texttt{SI\_PEAK\_RISE}). On the diamond stack the same power gives a much smaller rise.
-\item Void radius, area fraction, the 1{,}000$\times$ factor, and the 9.4\% void-free share are labeled assumptions at the top of \texttt{voidlib.py}. They were not confirmed with Ali.
+\item Void radius, area fraction, the 1{,}000$\times$ factor, and the 9.4\% void-free share are labeled assumptions at the top of \texttt{voidlib.py}. They are assumptions in the code, not a measured process.
 \item The dataset grid is not exact. Against a 256-grid hypre solve of the same samples, the 64-grid peak is low by about \textbf{0.84\,K} on average (20 samples). Several ``model errors'' are smaller than that.
 \item The 2-D sheet model \textbf{freezes} the diamond temperature at the perfect-bond solution. It is not a free 3-D solve. On this stack its peak MAE is 0.038\,K, better than every trained network.
 \item ``Residual U-Net'' is the same U-Net with a third input and a different target. It is not a residual-block architecture. Plain has 210{,}449 parameters; three-channel nets have 210{,}593.
@@ -198,7 +198,7 @@ The code sets \texttt{HEALING\_LENGTH} to that expression. Numerically $\xi=154.
 \small
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-$r/\xi$ & sheet 256 & hypre 256 & comment labeled ``Claude'' in the code & hypre iterations \\
+$r/\xi$ & sheet 256 & hypre 256 & \texttt{CLAIM} dict & hypre iterations \\
 \midrule
 0.50 & 0.067 & not run & (none) & \\
 0.75 & 0.138 & 0.137 & 0.13 & 9 \\
@@ -211,7 +211,7 @@ $r/\xi$ & sheet 256 & hypre 256 & comment labeled ``Claude'' in the code & hypre
 \end{tabular}
 \end{center}
 
-The ``Claude'' numbers are a dict in the source (\texttt{CLAIM}). They are not derived in the code. The sheet and hypre columns are the computed ones; they sit close to that dict and are not identical. There is no Bessel closed form in the repository. Figure~\ref{fig:impact} plots the same file.
+The \texttt{CLAIM} numbers are a dict in the source. They are not derived in the code. The sheet and hypre columns are the computed ones; they sit close to that dict and are not identical. There is no Bessel closed form in the repository. Figure~\ref{fig:impact} plots the same file.
 
 \section{Discretization}
 \label{sec:disc}
@@ -570,7 +570,7 @@ The lead set is discs a majority of the four seeds find and the best classical m
 \begin{figure}[ht]
 \centering
 \includegraphics[width=\textwidth]{../figures/void_impact.pdf}
-\caption{Left: centre rise under uniform 1\,W/mm$^2$ heating, as a fraction of $qR_v$, from \texttt{claude\_uniform.json}. Markers differ (circles, squares, crosses), so the panel remains readable in grayscale. Middle and right: the 0.5\,K, 50\,$\mu$m lead set. Dashed curves are the tile-peak rise; solid curves are the local rise.}
+\caption{Left: centre rise under uniform 1\,W/mm$^2$ heating, as a fraction of $qR_v$, from \texttt{uniform\_claim.json}. Markers differ (circles, squares, crosses), so the panel remains readable in grayscale. Middle and right: the 0.5\,K, 50\,$\mu$m lead set. Dashed curves are the tile-peak rise; solid curves are the local rise.}
 \label{fig:impact}
 \end{figure}
 
@@ -689,7 +689,7 @@ One extra placement, not a grid: a single sensor on the cell where $T_0$ is high
 \label{sec:open}
 From the code, not from a conversation:
 \begin{itemize}
-\item The void parameters and the three layer thicknesses are assumptions. Ali is the person who would replace them.
+\item The void parameters and the three layer thicknesses are assumptions in the code.
 \item Whether the quantity that matters is the tile peak or the temperature of the transistor on the void. The impact measurement says those are different discs.
 \item Non-disc voids. The ellipse and blob rows are the evidence so far. A mixed-shape training run is not in the result files.
 \item A real sensor floorplan and a real wafer-camera noise are not in the inputs. The sparse and wafer sections say what they assumed.
@@ -700,7 +700,7 @@ From the code, not from a conversation:
 
 \appendix
 \section{Code that produces the numbers}
-Each listing is the file that was on this machine when the document was built. Plotting scripts are omitted unless they also compute a result. \texttt{fig\_void\_impact.py} only plots \texttt{claude\_uniform.json} and is omitted; the numbers are computed in \texttt{void\_impact.py}.
+Each listing is the file in this repository. Plotting scripts are omitted unless they also compute a result. \texttt{fig\_void\_impact.py} only plots \texttt{uniform\_claim.json} and is omitted; the numbers are computed in \texttt{void\_impact.py}.
 
 \input{listings}
 \end{document}

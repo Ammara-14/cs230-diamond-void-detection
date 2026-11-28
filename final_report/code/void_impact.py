@@ -37,7 +37,7 @@ OUT = os.path.join(ROOT, "final_report/results")
 DATA = os.path.join(ROOT, "milestone_voids")
 R = DATA + "/results/followup"
 METHODS = ["dT_threshold", "dT_over_power", "sheet_inversion"]
-CLAIM = {0.75: 0.13, 1.0: 0.21, 2.0: 0.56, 3.0: 0.80}   # Claude, centre rise / (q * R_void)
+CLAIM = {0.75: 0.13, 1.0: 0.21, 2.0: 0.56, 3.0: 0.80}   # not derived in this file; centre rise / (q * R_void)
 
 
 def pd(A, a0):
@@ -240,7 +240,7 @@ def check():
         full = 1e6 * factor * vl.R_BOND
         print(f"  hypre256 {factor:g}x r/xi 1: {dt:.2f} K ({dt/full:.1%}) {secs:.1f}s {its} its", flush=True)
         rows.append(dict(factor=factor, r_over_xi=1.0, model="hypre256", centre_K=dt, frac_qR=dt / full, secs=secs, its=its))
-    json.dump(rows, open(OUT + "/claude_uniform.json", "w"), indent=1)
+    json.dump(rows, open(OUT + "/uniform_claim.json", "w"), indent=1)
 
     print("\nreal voids, isolated, sheet against hypre", flush=True)
     rows_c, _ = catalog()
