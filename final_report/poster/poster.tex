@@ -130,7 +130,7 @@ MLP (sparse): Linear--GELU 32--32--1.}
 
 \block{Results}{
 \centering
-\includegraphics[width=\linewidth,height=1.08in,keepaspectratio]{figures/iou_vs_noise.pdf}\\[-0.15em]
+\includegraphics[width=\linewidth,height=0.55in,keepaspectratio]{figures/iou_vs_noise.pdf}\\[-0.15em]
 {\scriptsize cardinal = U-Net, blue = classical; solid 50 \(\mu\)m, dashed 100 \(\mu\)m, dotted 200 \(\mu\)m}\\[0.15em]
 {\scriptsize
 \begin{tabular}{@{}lccc@{}}
@@ -141,31 +141,33 @@ test, 1{,}800 maps & \textcolor{Cardinal}{0.038} & 0.69--0.91 & 0.51--0.54 \\
 \bottomrule
 \end{tabular}
 }\\[0.2em]
-\includegraphics[width=\linewidth,height=0.70in,keepaspectratio]{figures/example_maps.pdf}\\
-\lab{test index 2199; noise 0.5 K; 50 \(\mu\)m; U-Net mixed seed 0; classical \(\Delta T/P\)}\\
-\includegraphics[width=\linewidth,height=0.74in,keepaspectratio]{figures/void_impact.pdf}\\
-\includegraphics[width=\linewidth,height=1.08in,keepaspectratio]{figures/wafer_208.pdf}\\
-\lab{0.5 K. Dashed line = 208.
-Retrain seed 0 vs four-seed zero-shot: original-nine IoU drop \(\approx 0.01\);
-320 \(\mu\)m IoU 0.692 vs 0.652.}
+\includegraphics[width=\linewidth,height=0.42in,keepaspectratio]{figures/example_maps.pdf}\\
+\lab{test index 2199; 0.5 K; 50 \(\mu\)m; mixed seed 0; classical \(\Delta T/P\)}\\
+\includegraphics[width=\linewidth,height=0.44in,keepaspectratio]{figures/void_impact.pdf}\\
+\includegraphics[width=\linewidth,height=0.55in,keepaspectratio]{figures/wafer_208.pdf}\\
+\lab{0.5 K, fixed cuts. Dashed = 208. Middle: 3-seed mean; 400 \(\mu\)m whisker 187--192. 320 \(\mu\)m IoU 0.699 vs 0.652.}
 }
 
 \block{Discussion}{
 \begin{itemize}\facts
-\item Sheet peak MAE \bb{0.038 K} beats residual U-Net \bb{0.51 K}
-\item IoU, 0.5 K, 50 \(\mu\)m: U-Net \bb{0.931}, threshold \bb{0.854}, sheet inversion \bb{0.295}
-\item TV, 100 maps: \bb{0.810} vs threshold \bb{0.853}. Non-disc lead shrinks: ellipses, 0.1 K, 50 \(\mu\)m, \bb{0.890} vs \bb{0.892}
-\item Lead set \bb{141} discs: local median \bb{$\sim$2.2 K}; \bb{99\%} move the tile peak \(<2\) K
-\item Wafer 320 \(\mu\)m is zero-shot. Of 208, at 0.5 K: U-Net \bb{198}, classical \bb{203}. Retrain: \bb{one seed}
+\setlength{\itemsep}{0pt}
+\item Sheet MAE \bb{0.038 K} beats residual U-Net \bb{0.51 K}. IoU, 0.5 K, 50 \(\mu\)m: U-Net \bb{0.931}, threshold \bb{0.854}, sheet \bb{0.295}
+\item TV, 100 maps: \bb{0.810} vs threshold \bb{0.853}. Lead set \bb{141}: local median \bb{$\sim$2.2 K}; \bb{99\%} move the peak \(<2\) K
+\item 320 \(\mu\)m, 0.5 K, of 208. Fixed cut: U-Net \bb{198}, classical \bb{203}. Matched false alarms: \bb{198} vs \bb{207}
+\item Retrain, \bb{3 seeds}. 320 \(\mu\)m IoU \bb{0.699} (0.692--0.703) vs 0.652. Of 208: each seed \bb{201}, classical \bb{203}. 400 \(\mu\)m: 187, 191, 192 vs \bb{195}
+\item Mixed shapes, 2 seeds, 0.1 K, 50 \(\mu\)m. Ellipses \bb{0.928} vs disc-nets \bb{0.892} vs threshold \bb{0.891}. Blobs \bb{0.890} / \bb{0.854} / \bb{0.842}
+\item Residual only, 2 seeds: \bb{0.68}, \bb{0.74} of voids \(<0.75\xi\) at 0.1 K, 50 \(\mu\)m. Raw \(T\): \bb{0.30}. Three-channel mean \bb{0.76}
+\item Weighted loss, matched false alarms, of 208: 320 \(\mu\)m \bb{204}, \bb{205} (majority 198, classical \bb{207}). 400 \(\mu\)m \bb{185}, \bb{189} (182, classical \bb{199})
+\item Power scale std \bb{0.10}: IoU \bb{0.362} vs \bb{0.809} at 0.5 K, 200 \(\mu\)m. All 4 seeds under threshold \bb{0.486}
 \item Sparse MAE: median predictor \bb{12.6 K}; ridge \(\approx 12\)--14 K; MLP \(\approx 1\) K lower
 \end{itemize}
 }
 
 \block{Future work}{
 \begin{itemize}\facts
-\item Not run: mixed void shapes; 256-grid inverse retrain
-\item TV inversion so far: \bb{100} maps, \bb{3} conditions
-\item Open inputs: void \(f\), thicknesses, sensor map, camera noise
+\setlength{\itemsep}{0pt}
+\item Not run: 256-grid inverse retrain. TV so far: \bb{100} maps, \bb{3} conditions
+\item Open: void \(f\), thicknesses, sensor map, camera noise, power-map error
 \end{itemize}
 }
 

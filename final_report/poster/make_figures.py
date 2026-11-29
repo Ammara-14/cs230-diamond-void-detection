@@ -37,17 +37,20 @@ fig.tight_layout()
 fig.savefig(os.path.join(FIG, "iou_vs_noise.pdf"))
 plt.close()
 
-# --- 208 peak-moving voids, 0.5 K ---
-# zero-shot majority (four seeds) and seed-0 retrain; classical from the retuned thresholds
+# --- 208 peak-moving voids, 0.5 K, fixed cuts ---
+# zero-shot majority (four seeds); three-seed retrain mean, range only at 400 um (187-192);
+# classical from the stored cuts
 labels = ["200 µm", "320 µm", "400 µm"]
 zs = [207, 198, 182]
-re = [207, 201, 187]
+re = [207, 201, 190]
+re_err = np.array([[0, 0, 3], [0, 0, 2]])
 cl = [191, 203, 195]
 x = np.arange(len(labels))
 w = 0.25
 fig, ax = plt.subplots(figsize=(8.4, 1.7))
 ax.bar(x - w, zs, w, color=CARD, label="U-Net, 4 seeds")
-ax.bar(x, re, w, color="#B83A3A", label="U-Net, retrain seed 0")
+ax.bar(x, re, w, color="#B83A3A", label="retrain, 3-seed mean",
+       yerr=re_err, capsize=2, ecolor=GRAY)
 ax.bar(x + w, cl, w, color=BLUE, label="classical")
 ax.axhline(208, color=GRAY, lw=0.8, ls="--")
 ax.set_xticks(x)

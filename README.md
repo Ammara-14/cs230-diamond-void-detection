@@ -7,7 +7,8 @@ Python for a 3.2 mm periodic silicon-on-diamond tile with bond voids, plus the e
 | path | contents |
 |---|---|
 | `milestone_voids/code/` | void dataset, sheet / FFT-PCG / hypre solvers, forward and inverse U-Nets, classical and regularized inversion |
-| `final_report/code/` | void-impact scores, wafer pixel sizes, sparse sensors, one-seed wafer retrain |
+| `final_report/code/` | void-impact scores, wafer pixel sizes, sparse sensors, seed-0 wafer retrain |
+| `final_report/session/` | ablation scripts: wafer seeds 1 and 2, operating point, wrong power map, input channels, mixed shapes, impact-weighted loss |
 | `final_report/poster/` | poster source (`poster.tex`) and the PDF figures it includes |
 | `final_report/reference_doc/` | technical reference (`reference.tex`, `listings.tex`) |
 | `final_report/figures/void_impact.pdf` | figure included by the reference |
@@ -133,6 +134,39 @@ python rescore_wafer_unet.py
 ```
 
 `wafer_screen.py` writes `final_report/results/wafer_screen.json`. `rescore_wafer_unet.py` writes `wafer_retrain_seed0.json`. The rescore reads `void_impact.npz`, `wafer_screen.json`, and the mixed-seed weights. It does not retune the classical thresholds.
+
+### Session ablations
+
+Working directory: `final_report/session`. These scripts read `milestone_voids/data/voids.npz` and the mixed-seed weights under `milestone_voids/results/followup/`. `score_mixed.py` also reads `voids_robustness.npz` and `inverse_robustness.json`. `op_point.py` and `wrong_power.py` read `inverse_classical.json`. The wafer rescore also reads `final_report/results/model_inverse_wafer_seed0.pt`, `void_impact.npz`, `void_labels.npz`, and `wafer_screen.json`. None of those files are in this repository. Set `OMP_NUM_THREADS=1`. Outputs are json in the same directory, or a weights file, or `voids_mixed_0_2100.npz`. Weights and npz files are gitignored.
+
+```bash
+export OMP_NUM_THREADS=1
+python train_wafer_seed.py 1
+python train_wafer_seed.py 2
+python op_point.py
+python wrong_power.py
+python train_input_ablation.py T 0
+python train_input_ablation.py T 1
+python train_input_ablation.py TP 0
+python train_input_ablation.py resid 0
+python train_input_ablation.py resid 1
+python score_inputs.py
+python make_mixed_shapes.py 0 2100
+python train_mixed_shapes.py 0
+python train_mixed_shapes.py 1
+python score_mixed.py
+python rescore_wafer_three.py
+python train_weighted.py 0.1 0 475
+python train_weighted.py 0.3 0 475
+python train_weighted.py 1 0 475
+python train_weighted.py 0.1 0 1425
+python train_weighted.py 0.1 1 1425
+python score_weighted.py
+python score_weighted_fa.py
+python score_tv100.py
+```
+
+`train_wafer_seed.py` writes `model_inverse_wafer_seed<seed>.pt` and does not touch seed 0. `train_input_ablation.py` takes a mode (`T`, `TP`, or `resid`) and a seed. Temperature plus power was run for seed 0 only. `train_weighted.py` takes alpha, seed, and step count. The 475-step runs pick alpha on validation; the 1425-step runs are the full training at alpha 0.1. `make_mixed_shapes.py` refuses a stop index above 2100, so the test set is not in the training file. `score_tv100.py` rescores the four mixed seeds on the first 100 test maps.
 
 Sparse sensors, from `final_report/code`:
 

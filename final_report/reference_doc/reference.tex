@@ -13,7 +13,7 @@
 \emergencystretch=3em
 \title{Technical reference:\\thin-silicon-on-diamond bond voids}
 \author{Notes assembled from the code and the result files}
-\date{27 November 2026}
+\date{28 November 2026}
 \begin{document}
 \maketitle
 \noindent This is a reference to keep beside the writing, not the final report and not text for it.
@@ -36,7 +36,10 @@ Listing paths are relative to this directory.
 \item ``Residual U-Net'' is the same U-Net with a third input and a different target. It is not a residual-block architecture. Plain has 210{,}449 parameters; three-channel nets have 210{,}593.
 \item There is \textbf{no weight decay, no batch norm, no dropout}. Padding is circular. The loss for the inverse net is BCE-with-logits on the \textbf{soft} void fraction $V\in[0,1]$, not on a hard mask.
 \item A void is ``found'' when at least half of its 64-grid cells are flagged. The network ``finds'' it when a majority of seeds do. Classical smoothing and thresholds are chosen on the \textbf{validation} set. In the comparison tables, which of the three classical methods is called best is then the one with the higher \textbf{test} IoU. That choice favors the classical column.
-\item The inverse nets were trained on pixels of 50, 100, and 200\,$\mu$m only. The zero-shot wafer rows at 267, 320, and 400\,$\mu$m are outside that set. The seed-0 retrain adds those three pitches; it is \textbf{one seed} against the four-seed zero-shot numbers. See \S\ref{sec:wafer-retrain}.
+\item The inverse nets were trained on pixels of 50, 100, and 200\,$\mu$m only. The zero-shot wafer rows at 267, 320, and 400\,$\mu$m are outside that set. A retrain adds those three pitches. It is \textbf{three seeds} against the four-seed zero-shot numbers. Seed 0 is the low end. See \S\ref{sec:wafer-retrain}.
+\item Counts of the 208 peak-moving discs in \S\ref{sec:wafer} are a \textbf{fixed cut}: network logit $>0$, and the classical threshold stored from the test-IoU choice. At a common validation false-alarm rate the 320\,$\mu$m, 0.5\,K comparison is 198 vs 207, not 198 vs 203. Direction unchanged. See \S\ref{sec:ablate}.
+\item In the main inverse tables, $P$ and the perfect-bond field are treated as known. A wrong power map, with $T_0$ rebuilt from it, is a different experiment (\S\ref{sec:ablate}).
+\item The ellipse comparison 0.890 vs 0.892 is the \textbf{disc-trained} nets. Two mixed-shape seeds were trained later (\S\ref{sec:shapes}, \S\ref{sec:ablate}).
 \item hypre at inference: the inverse network does not call it. hypre built the training fields. Reported hypre settings are only \texttt{solver=pcg}, \texttt{preconditioner=amg}, relative tolerance $10^{-8}$, max 500 iterations. BoomerAMG's coarsening and strength settings are the library defaults; they are not recorded in the Python.
 \item No condition number of $A$ was computed. The evidence that contrast does not blow up the solve is the iteration count: 9--11 from 2{,}560 to 2.6 million unknowns.
 \item The Kirchhoff transform is \textbf{not} the void solver. The void problem is linear. Kirchhoff lives in \texttt{assessment/scripts/02\_physics\_baselines.py} and applies to $k(T)$ silicon with no voids. The finite-volume nonlinear code uses Picard, not Kirchhoff.
@@ -95,6 +98,8 @@ What ``error'' means & Kelvin, against the 64-grid hypre field & IoU of the mask
 \end{center}
 
 The forward network is a surrogate for a solve that is already cheap (0.17\,s, and the sheet model is both faster and more accurate). The inverse network is a map from a noisy, binned temperature image back to $V$. The second problem is the one in which a learned model beats the classical baselines that were actually run.
+
+The ``known'' label on $P$ and $T_0$ is the main-table case. It is not the case when the power map given to the method is wrong and $T_0$ is rebuilt from that map. Four mixed seeds, logit $>0$, test 300 maps. A per-sample scale of standard deviation 0.10, clipped at mean $\pm 3$ standard deviations, at 0.5\,K and 200\,$\mu$m: net IoU 0.362 (0.313--0.438) against a threshold retuned on the validation split under the same wrong map, 0.486. Detection stays higher (0.695 vs 0.411). At 0.1\,K and 50\,$\mu$m a 0.5\,mm blur of $P$, with $T_0$ recomputed, gives threshold IoU 0.838, above the best seed (0.798). Full table: \S\ref{sec:ablate}.
 
 \section{The physical stacks}
 \label{sec:stacks}
@@ -198,7 +203,7 @@ The code sets \texttt{HEALING\_LENGTH} to that expression. Numerically $\xi=154.
 \small
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-$r/\xi$ & sheet 256 & hypre 256 & \texttt{CLAIM} dict & hypre iterations \\
+$r/\xi$ & sheet 256 & hypre 256 & comment labeled ``Claude'' in the code & hypre iterations \\
 \midrule
 0.50 & 0.067 & not run & (none) & \\
 0.75 & 0.138 & 0.137 & 0.13 & 9 \\
@@ -211,7 +216,7 @@ $r/\xi$ & sheet 256 & hypre 256 & \texttt{CLAIM} dict & hypre iterations \\
 \end{tabular}
 \end{center}
 
-The \texttt{CLAIM} numbers are a dict in the source. They are not derived in the code. The sheet and hypre columns are the computed ones; they sit close to that dict and are not identical. There is no Bessel closed form in the repository. Figure~\ref{fig:impact} plots the same file.
+The ``Claude'' numbers are a dict in the source (\texttt{CLAIM}). They are not derived in the code. The sheet and hypre columns are the computed ones; they sit close to that dict and are not identical. There is no Bessel closed form in the repository. Figure~\ref{fig:impact} plots the same file.
 
 \section{Discretization}
 \label{sec:disc}
@@ -358,6 +363,8 @@ The inverse U-Net's three channels, from the training set only:
 \end{equation}
 with $P$ in W/mm$^2$ (the code divides W/m$^2$ by $10^6$).
 
+Those three channels are the main run. Two seeds trained on the residual channel alone find 0.74 and 0.68 of the voids below $0.75$ healing lengths at 0.1\,K and 50\,$\mu$m, against 0.76 for the four-seed three-channel mean and 0.30 for both raw-temperature seeds. Residual IoU trails the three-channel mean by about 0.02 at 50\,$\mu$m and by 0.058 at 200\,$\mu$m and 0.5\,K (0.751 vs 0.809). Temperature plus $P$, seed 0 only (seed 1 was not run), finds 0.24 of those small voids and has IoU 0.776 at 0.5\,K and 200\,$\mu$m. Raw temperature is behind on both. \S\ref{sec:ablate}.
+
 \subsection{Three classical baselines}
 Tuned per condition on the validation set (smoothing, threshold), then applied once to the test set. \texttt{inverse\_classical.py}:
 \begin{enumerate}
@@ -450,7 +457,7 @@ The checkpoint is \textbf{not} chosen on $\mathcal{L}$. It is chosen on the vali
 \begin{equation}
 \mathcal{L}=\mathrm{BCEWithLogits}\big(f_\theta(X),\,V\big),
 \end{equation}
-$V$ the cell void fraction in $[0,1]$, not a hard label. Mask at logit $>0$, i.e.\ probability $>1/2$.
+$V$ the cell void fraction in $[0,1]$, not a hard label. Mask at logit $>0$, i.e.\ probability $>1/2$. No class weight in this loss. The impact-weighted run (\S\ref{sec:ablate}) is the exception: per-pixel weight $1+\alpha\,\mathrm{clip}(T-T_0,0,10\,\mathrm{K})$, with $\alpha=0.1$ chosen on validation.
 
 Regularization that \emph{is} in the code: every epoch, each training sample is assigned one of the run's measurement conditions at random and the noise is redrawn (\texttt{train\_inputs}). There is no geometric augmentation and no weight decay. The checkpoint maximizes validation IoU. For a mixed run the validation score is the mean IoU on three conditions only: $(0\,\mathrm{K},\,50\,\mu\mathrm{m})$, $(0.1\,\mathrm{K},\,100\,\mu\mathrm{m})$, $(0.5\,\mathrm{K},\,200\,\mu\mathrm{m})$, evaluated every other epoch. Same Adam, $2\times 10^{-3}$, cosine, batch 32, 1425 steps, 25 epochs on 1800 maps.
 
@@ -538,6 +545,7 @@ Noise & pixel & best threshold & TV inversion & U-Net mean (all 300; $\sim$7\,ms
 The U-Net column is the four-seed mean on the full test set, so it is not the identical 100 maps. The ordering is the same on the overlap the script printed.
 
 \subsection{Void resistance and unseen shapes}
+\label{sec:shapes}
 IoU. ``1000$\times$ nets'' are the four mixed seeds. ``100--3162$\times$ nets'' are three seeds trained with $f$ redrawn per sample. Nothing was retuned for the off-distribution rows except the column that says so. Full grid: \texttt{inverse\_robustness\_tables.md}. A condensed slice:
 
 \begin{center}
@@ -560,7 +568,24 @@ blobs, 1000$\times$ & 0.5\,K, 200 & 0.488 & 0.571 & 0.572 \\
 \end{tabular}
 \end{center}
 
-Training on a range of $f$ recovers the 300$\times$ rows and does not hurt the 1000$\times$ rows much. Ellipses and blobs were never in training. The U-Net still leads the untuned thresholds, but the lead shrinks, and at 0.1\,K on ellipses the threshold is essentially tied (0.890 vs 0.892). A claim about non-disc voids is not supported by a large gap.
+Training on a range of $f$ recovers the 300$\times$ rows and does not hurt the 1000$\times$ rows much. The ellipse and blob rows above are the \textbf{disc-trained} nets. At 0.1\,K and 50\,$\mu$m the threshold is essentially tied with those nets (0.890 vs 0.892).
+
+Two seeds were then trained on mixed shapes: each training sample is one kind with probability $1/3$ (disc, equal-area ellipse of aspect 1.5--3, or the irregular blob), salt 11, bond factor 1{,}000, indices 0--2099 only. Test masks were checked by hash; the only overlap with the training masks is the empty mask. On the same ellipse test set at 0.1\,K and 50\,$\mu$m those seeds score 0.928 (0.924--0.931), against the disc-trained 0.892 (0.887--0.902) and a threshold tuned on the \textbf{test} set (an upper bound), 0.891. Blobs, same condition: 0.890 (0.886--0.894) vs 0.854 (0.850--0.857) vs 0.842. Both new seeds beat that upper bound on every ellipse and blob row that was scored. The gain is largest at fine pixels ($+0.036$ at 0.1\,K, 50\,$\mu$m). At 0.5\,K and 200\,$\mu$m it is $+0.008$ on ellipses and $+0.012$ on blobs, and disc IoU drops by 0.020 (0.789 vs 0.809). Full table: \S\ref{sec:ablate}.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Test voids & noise, pixel & disc-trained, 4 seeds & mixed-shape, 2 seeds & test-tuned threshold \\
+\midrule
+ellipses & 0.1\,K, 50\,$\mu$m & 0.892 (0.887--0.902) & 0.928 (0.924--0.931) & 0.891 \\
+blobs & 0.1\,K, 50\,$\mu$m & 0.854 (0.850--0.857) & 0.890 (0.886--0.894) & 0.842 \\
+ellipses & 0.5\,K, 200\,$\mu$m & 0.704 (0.701--0.708) & 0.712 & 0.612 \\
+blobs & 0.5\,K, 200\,$\mu$m & 0.571 (0.567--0.574) & 0.583 (0.581--0.584) & 0.506 \\
+discs & 0.5\,K, 200\,$\mu$m & 0.809 (0.804--0.812) & 0.789 (0.787--0.791) & 0.672 \\
+\bottomrule
+\end{tabular}
+\end{center}
 
 \subsection{Void impact}
 \texttt{void\_impact\_summary.txt}, sheet model at 256, all 1{,}339 test discs. Marginal centre rise (the void added to the other voids of its sample): median 4.41\,K, 22\% below 2\,K, 44\% at least 5\,K. Marginal change in the \textbf{tile peak}: median 0, 84\% below 2\,K, 11\% at least 5\,K. By radius the median peak change is 0 in every bin. Most voids that are locally hot do not move the tile peak, because the peak is already set by a hotter spot.
@@ -613,67 +638,54 @@ Pitch, noise & net finds & classical finds & only the net & neither \\
 
 At 320\,$\mu$m and 0.5\,K the threshold finds more of the peak-moving discs than the network. The 98 discs only the network finds there have local median 3.3\,K, and one of them moves the peak by $\ge 2$\,K.
 
-\subsection{Retrain on the coarse pitches, one seed}
+The 198 and 203 in that row are the logit $>0$ majority and the stored classical cut. The stored cut was chosen by test IoU in \texttt{wafer\_screen.py}, and its validation false-alarm rate is lower than the network's. A later comparison picks the classical method by validation IoU and then moves its threshold to the network's validation false-alarm rate (the four-seed majority at logit $>0$). At that matched rate the counts are 198 and 207. At 400\,$\mu$m and 0.5\,K the same pair is 182 and 199, against 182 and 195 at the stored cut. The threshold still finds more. It is not an artifact of the stored cut being the looser one. \S\ref{sec:ablate}.
+
+\subsection{Retrain on the coarse pitches, three seeds}
 \label{sec:wafer-retrain}
-\texttt{train\_wafer\_unet.py}, results in \texttt{train\_wafer\_unet\_seed0.json} and \texttt{wafer\_retrain\_seed0.json}. Seed 0 only. Same U-Net (210{,}593 parameters), same 1425 steps, same Adam schedule, same BCE-with-logits loss. The nine original conditions stay, and 267, 320, and 400\,$\mu$m are added at the same three noise levels (18 conditions in all). Each training sample still draws one condition at random each epoch. The checkpoint rule is unchanged: mean validation IoU on $(0\,\mathrm{K},50\,\mu\mathrm{m})$, $(0.1\,\mathrm{K},100\,\mu\mathrm{m})$, $(0.5\,\mathrm{K},200\,\mu\mathrm{m})$. Best epoch 25, that validation IoU 0.897, wall time 1027\,s on one thread. The original mixed seed 0, trained without the coarse pitches, had validation IoU 0.907 at epoch 25. The coarse pitches use the area-weighted camera of \texttt{wafer\_screen.py}. The original nine still use \texttt{measure}.
+\texttt{train\_wafer\_unet.py} for seed 0; \texttt{session/train\_wafer\_seed.py} for seeds 1 and 2. Same U-Net (210{,}593 parameters), same 1425 steps, same Adam schedule, same BCE-with-logits loss. The nine original conditions stay, and 267, 320, and 400\,$\mu$m are added at the same three noise levels (18 conditions in all). Each training sample still draws one condition at random each epoch. The checkpoint rule is unchanged: mean validation IoU on $(0\,\mathrm{K},50\,\mu\mathrm{m})$, $(0.1\,\mathrm{K},100\,\mu\mathrm{m})$, $(0.5\,\mathrm{K},200\,\mu\mathrm{m})$. Seed 0: epoch 25, validation IoU 0.897, 1027\,s (previous run). Seed 1: epoch 24, 0.902, 1051\,s. Seed 2: epoch 25, 0.898, 1093\,s. One thread. The original mixed seed 0, trained without the coarse pitches, had validation IoU 0.907 at epoch 25. The coarse pitches use the area-weighted camera of \texttt{wafer\_screen.py}. The original nine still use \texttt{measure}. Seeds 1 and 2 were rescored with seed 0 on the same measurements. Classical cuts below are the stored \texttt{wafer\_screen} cuts, chosen there by test IoU, not retuned.
 
-This is \textbf{one seed against the four-seed zero-shot means}. A gap smaller than the four-seed spread is not a measured cost.
-
-On the original nine conditions the new seed sits slightly under the four-seed mean, and on the 50 and 100\,$\mu$m rows it sits under the four-seed minimum:
+On the original nine conditions the three-seed mean sits slightly under the four-seed zero-shot mean. Seed 0 is the low end at most pitches. The 0.007--0.014 drop quoted from seed 0 alone is that low end, not the three-seed mean. The largest mean gap is 0.013, at 100\,$\mu$m and 0\,K.
 
 \begin{center}
 \footnotesize
-\begin{tabular}{@{}llccc@{}}
+\begin{tabular}{@{}llcc@{}}
 \toprule
-Noise & pixel & this seed & four-seed mean & four-seed range \\
+Noise & pixel & retrain, 3 seeds & zero-shot, 4 seeds \\
 \midrule
-0 & 50\,$\mu$m & 0.949 & 0.957 & 0.955--0.960 \\
-0.1 & 50 & 0.948 & 0.956 & 0.954--0.958 \\
-0.5 & 50 & 0.924 & 0.931 & 0.926--0.933 \\
-0 & 100 & 0.937 & 0.951 & 0.945--0.954 \\
-0.1 & 100 & 0.934 & 0.946 & 0.943--0.949 \\
-0.5 & 100 & 0.885 & 0.892 & 0.889--0.895 \\
-0 & 200 & 0.904 & 0.908 & 0.894--0.913 \\
-0.1 & 200 & 0.893 & 0.897 & 0.886--0.902 \\
-0.5 & 200 & 0.803 & 0.809 & 0.804--0.812 \\
+0 & 50\,$\mu$m & 0.952 (0.949--0.953) & 0.957 (0.955--0.960) \\
+0.1 & 50 & 0.950 (0.948--0.952) & 0.956 (0.954--0.958) \\
+0.5 & 50 & 0.925 (0.924--0.925) & 0.931 (0.926--0.933) \\
+0 & 100 & 0.938 (0.936--0.941) & 0.951 (0.945--0.954) \\
+0.1 & 100 & 0.935 (0.933--0.937) & 0.946 (0.943--0.949) \\
+0.5 & 100 & 0.885 (0.884--0.886) & 0.892 (0.889--0.895) \\
+0 & 200 & 0.909 (0.904--0.917) & 0.908 (0.894--0.913) \\
+0.1 & 200 & 0.895 (0.892--0.900) & 0.897 (0.886--0.902) \\
+0.5 & 200 & 0.806 (0.803--0.811) & 0.809 (0.804--0.812) \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The drop is about 0.007 to 0.014 IoU. At 200\,$\mu$m the seed is inside the old range, or 0.001 under it. Part of a 0.01 gap can be the luck of one seed; the validation comparison at the same seed index (0.897 vs 0.907) points the same way.
+At 200\,$\mu$m the three-seed mean is inside the old range, or just above it at 0\,K. The validation comparison at seed 0 (0.897 vs 0.907) still points the same way as that seed's test numbers.
 
-On the wafer pitches, same classical thresholds as \S\ref{sec:wafer} (not retuned), IoU of this seed against the four-seed zero-shot mean:
+On the wafer pitches, IoU is the three-seed mean against the stored four-seed zero-shot mean. ``Of 208'' is seeds 0 / 1 / 2, then the stored classical count. The gain is largest with no noise (400\,$\mu$m, 0\,K: 0.736 vs 0.594) and about half of that at 0.5\,K (0.600 vs 0.531).
 
 \begin{center}
 \footnotesize
-\begin{tabular}{@{}lccc@{}}
+\begin{tabular}{@{}llccrr@{}}
 \toprule
-Pitch & 0\,K & 0.1\,K & 0.5\,K \\
+Pitch & noise & retrain IoU & zero-shot IoU & of 208, seeds 0/1/2 & classical \\
 \midrule
-267\,$\mu$m & 0.862 vs 0.818 & 0.847 vs 0.810 & 0.742 vs 0.727 \\
-320\,$\mu$m & 0.815 vs 0.729 & 0.801 vs 0.725 & 0.692 vs 0.652 \\
-400\,$\mu$m & 0.718 vs 0.594 & 0.703 vs 0.589 & 0.592 vs 0.531 \\
+200\,$\mu$m & 0.5\,K & 0.806 (0.803--0.811) & 0.809 & 207 / 207 / 207 & 191 \\
+267\,$\mu$m & 0.5\,K & 0.748 (0.742--0.752) & 0.727 & 207 / 207 / 207 & 187 \\
+320\,$\mu$m & 0\,K & 0.831 (0.815--0.844) & 0.729 & 206 / 206 / 207 & 185 \\
+320\,$\mu$m & 0.5\,K & 0.699 (0.692--0.703) & 0.652 & 201 / 201 / 201 & 203 \\
+400\,$\mu$m & 0\,K & 0.736 (0.718--0.753) & 0.594 & 205 / 203 / 206 & 174 \\
+400\,$\mu$m & 0.5\,K & 0.600 (0.592--0.606) & 0.531 & 187 / 191 / 192 & 195 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The gain is largest with no noise (up to $+0.12$ at 400\,$\mu$m) and about half of that at 0.5\,K. Classical IoU is unchanged, so the lead over the threshold widens. It does not change who finds the 208 discs that move the tile peak by at least 2\,K, at the noise level used for the zero-shot conclusion:
-
-\begin{center}
-\footnotesize
-\begin{tabular}{@{}lrrrr@{}}
-\toprule
-Pitch, noise & this seed & classical & only this seed & neither \\
-\midrule
-320\,$\mu$m, 0\,K & 206 & 185 & 21 & 2 \\
-320\,$\mu$m, 0.5\,K & 201 & 203 & 1 & 4 \\
-400\,$\mu$m, 0\,K & 205 & 174 & 31 & 3 \\
-400\,$\mu$m, 0.5\,K & 187 & 195 & 3 & 10 \\
-\bottomrule
-\end{tabular}
-\end{center}
-
-At 320\,$\mu$m and 0.5\,K the threshold still finds more of those discs (203 against 201). The one disc only this seed finds has a local rise of 6.8\,K. At 400\,$\mu$m and 0.5\,K the threshold again finds more (195 against 187); the three discs only the seed finds have local-rise median 3.3\,K. With no noise the seed uniquely finds 21 of the 208 at 320\,$\mu$m and 31 at 400\,$\mu$m, close to the zero-shot counts (20 and 24). Training on the coarse pixels improves the mask score. It does not, at 0.5\,K, take the peak-moving discs away from the threshold.
+The 0 and 0.1\,K rows at 200 and 267\,$\mu$m, and the 0.1\,K rows at 320 and 400\,$\mu$m, are in \S\ref{sec:ablate}. At 320\,$\mu$m and 0.5\,K every seed finds 201 of the 208 and the stored threshold finds 203. At 400\,$\mu$m and 0.5\,K the seeds find 187, 191, and 192 against 195. Training on the coarse pixels raises the mask score. It does not, at 0.5\,K, take those discs from the threshold. That sentence holds for all three seeds. The seed-0 local-rise medians (one disc at 6.8\,K; three discs, median 3.3\,K) were not recomputed for seeds 1 and 2.
 
 \subsection{Sparse sensors}
 \label{sec:sparse}
@@ -685,22 +697,205 @@ Predicting the training median is already off by 12.59\,K (the mean predictor by
 
 One extra placement, not a grid: a single sensor on the cell where $T_0$ is highest. Correlation 0.69, but the median excess at that cell is $5\times 10^{-4}$\,K. Ridge MAE 10.80\,K, MLP 10.66\,K, balanced accuracy 0.87 for both. The void that raises the peak is usually not under the perfect-bond hot spot, so the reading there is almost the perfect-bond value, and neither fit recovers an 11\,K rise.
 
+\section{Ablations}
+\label{sec:ablate}
+Same U-Net, 1{,}425 steps, Adam $2\times 10^{-3}$ with cosine decay, BCE-with-logits, unless a row says otherwise. Checkpoint on validation. The test set is scored once per run. Classical method in items 1 and 2 is the one with higher \textbf{validation} IoU. That is not the test-IoU rule used in the earlier comparison tables. Scripts are under \texttt{final\_report/session/}. No weight file from a previous run was overwritten.
+
+\subsection{Operating point}
+\label{sec:ablate-op}
+Noise 0.5\,K. Test: 300 maps, 1{,}339 discs, 27 void-free. Validation: 300 maps, 1{,}333 discs. The 208 discs are those with tile-peak change at least 2\,K. A disc is found when at least half of its cells are flagged. False-alarm rate is the flagged-pixel share on void-free maps.
+
+The target rate is the validation false-alarm rate of the four-seed majority at logit $>0$. Each other cut is the validation threshold closest to that rate; a tie takes the higher validation detection. Majority ``matched'' equals logit $>0$ at all four pitches, because that cut is the target. Logit grid: 57 points from $-8$ to $6$.
+
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Pitch & cut & val.\ FA & detection & of 208 & note \\
+\midrule
+50\,$\mu$m & majority, logit $>0$ & $1.5\times 10^{-5}$ & 0.910 & 208 & test FA 0 \\
+50\,$\mu$m & classical, stored & $1.38\times 10^{-3}$ & 0.807 & 206 & \texttt{dT\_over\_power} \\
+50\,$\mu$m & classical, matched & $1.5\times 10^{-5}$ & 0.662 & 196 & \\
+200\,$\mu$m & majority, logit $>0$ & $3.6\times 10^{-4}$ & 0.725 & 207 & test FA $8.1\times 10^{-4}$ \\
+200\,$\mu$m & classical, stored $=$ matched & $3.9\times 10^{-4}$ & 0.665 & 206 & \texttt{dT\_threshold} \\
+320\,$\mu$m & majority, logit $>0$ & $7.8\times 10^{-4}$ & 0.613 & 198 & test FA $3.5\times 10^{-4}$ \\
+320\,$\mu$m & classical, stored & $2.1\times 10^{-4}$ & 0.571 & 203 & lower FA than the net \\
+320\,$\mu$m & classical, matched & $5.3\times 10^{-4}$ & 0.607 & 207 & \\
+400\,$\mu$m & majority, logit $>0$ & $1.71\times 10^{-3}$ & 0.528 & 182 & test FA $2.21\times 10^{-3}$ \\
+400\,$\mu$m & classical, stored & $5.6\times 10^{-4}$ & 0.528 & 195 & lower FA than the net \\
+400\,$\mu$m & classical, matched & $1.77\times 10^{-3}$ & 0.581 & 199 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Per mixed seed at logit $>0$, of the 208: 208 at 50\,$\mu$m, 207 at 200\,$\mu$m, 194--199 at 320\,$\mu$m, 172--187 at 400\,$\mu$m. At the matched cut: 208, 207, 194--203, 168--190. At 320 and 400\,$\mu$m the matched classical cut still finds more of the 208 than the majority (207 vs 198, 199 vs 182). The stored cut was already the more conservative one and still finds 203 and 195. The gap is not an artifact of logit $>0$.
+
+\subsection{Wrong power map}
+Four mixed seeds, logit $>0$. Measured temperature from the true field. $P$ and $T_0$ given to the method are wrong. Scale: one factor per sample, normal with that standard deviation, clipped at mean $\pm 3$ standard deviations (the same clip style as \texttt{sparse\_sensors.py}). Blur: Gaussian $\sigma$ of 0.25\,mm or 0.5\,mm, periodic, then $T_0$ recomputed. The threshold is re-chosen on validation under that same wrong map. Test: 300 maps, 1{,}339 discs.
+
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Condition & power & clas.\ IoU & clas.\ det. & net IoU, 4 seeds & net det. \\
+\midrule
+0.1\,K, 50\,$\mu$m & true & 0.908 & 0.963 & 0.956 (0.954--0.958) & 0.969 (0.957--0.981) \\
+0.1\,K, 50\,$\mu$m & scale 0.05 & 0.610 & 0.630 & 0.840 (0.766--0.873) & 0.835 (0.804--0.854) \\
+0.1\,K, 50\,$\mu$m & scale 0.10 & 0.441 & 0.478 & 0.526 (0.414--0.702) & 0.805 (0.760--0.844) \\
+0.1\,K, 50\,$\mu$m & blur 0.25\,mm & 0.902 & 0.950 & 0.846 (0.809--0.876) & 0.926 (0.920--0.932) \\
+0.1\,K, 50\,$\mu$m & blur 0.5\,mm & 0.838 & 0.870 & 0.748 (0.722--0.798) & 0.868 (0.847--0.878) \\
+0.5\,K, 200\,$\mu$m & true & 0.672 & 0.685 & 0.809 (0.804--0.812) & 0.721 (0.719--0.724) \\
+0.5\,K, 200\,$\mu$m & scale 0.05 & 0.592 & 0.573 & 0.612 (0.520--0.655) & 0.702 (0.681--0.722) \\
+0.5\,K, 200\,$\mu$m & scale 0.10 & 0.486 & 0.411 & 0.362 (0.313--0.438) & 0.695 (0.641--0.727) \\
+0.5\,K, 200\,$\mu$m & blur 0.25\,mm & 0.658 & 0.656 & 0.749 (0.746--0.751) & 0.694 (0.690--0.698) \\
+0.5\,K, 200\,$\mu$m & blur 0.5\,mm & 0.631 & 0.637 & 0.670 (0.667--0.675) & 0.652 (0.648--0.659) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The true-map row at 0.5\,K and 200\,$\mu$m reproduces the stored net IoU 0.809. At that condition and scale 0.10, every seed's IoU is below the retuned threshold and every seed still finds more discs. The IoU loss is extra flagged pixels. At 0.1\,K and 50\,$\mu$m the 0.5\,mm blur lets the threshold IoU (0.838) pass the best seed (0.798). A 10\% scale error costs more IoU than a 0.5\,mm blur in every row.
+
+\subsection{Coarse-pitch retrain}
+Seeds 1 and 2 trained this session; seed 0 is the existing checkpoint, rescored on the same measurements. Validation IoU: 0.897, 0.902, 0.898. The nine-condition means and the 0.5\,K wafer counts are in \S\ref{sec:wafer-retrain}. The remaining wafer rows, three-seed mean (min--max), of the 208 as seeds 0 / 1 / 2, stored classical count:
+
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}llccrr@{}}
+\toprule
+Pitch & noise & retrain IoU & zero-shot IoU & of 208, 0/1/2 & classical \\
+\midrule
+200\,$\mu$m & 0\,K & 0.909 (0.904--0.917) & 0.908 & 208 / 208 / 208 & 203 \\
+200\,$\mu$m & 0.1\,K & 0.895 (0.892--0.900) & 0.897 & 208 / 208 / 208 & 200 \\
+267\,$\mu$m & 0\,K & 0.871 (0.862--0.883) & 0.818 & 206 / 207 / 207 & 191 \\
+267\,$\mu$m & 0.1\,K & 0.854 (0.847--0.862) & 0.810 & 206 / 207 / 207 & 191 \\
+320\,$\mu$m & 0.1\,K & 0.813 (0.801--0.824) & 0.725 & 205 / 206 / 206 & 186 \\
+400\,$\mu$m & 0.1\,K & 0.718 (0.703--0.732) & 0.589 & 202 / 205 / 204 & 174 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+With no noise the retrain finds more of the 208 than the stored threshold at every coarse pitch. At 0.5\,K it does not, at 320 or 400\,$\mu$m.
+
+\subsection{Input channels}
+Raw temperature and the residual channel: seeds 0 and 1. Temperature plus $P$: seed 0 only. The three-channel column is the four existing mixed seeds. Checkpoint validation IoU: raw $T$ 0.833 and 0.835; $T{+}P$ 0.878; residual 0.871 and 0.858. Mixed seed 0, three channels, was 0.907. Assumption: raw $T$ is standardized by the training-set clean field. The residual is $\mathrm{asinh}((T_m-T_0)/0.5)$ with no extra normalization. Test: 300 maps.
+
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Noise & pixel & 3-channel, 4 & raw $T$, 2 & $T{+}P$, 1 & residual, 2 \\
+\midrule
+0\,K & 50\,$\mu$m & 0.957 (0.955--0.960) & 0.904 (0.903--0.905) & 0.932 & 0.935 \\
+0.1\,K & 50 & 0.956 (0.954--0.958) & 0.904 (0.902--0.905) & 0.931 & 0.935 (0.933--0.936) \\
+0.5\,K & 50 & 0.931 (0.926--0.933) & 0.887 (0.883--0.891) & 0.920 & 0.906 (0.904--0.907) \\
+0\,K & 100 & 0.951 (0.945--0.954) & 0.892 (0.888--0.895) & 0.922 & 0.907 (0.899--0.915) \\
+0.1\,K & 100 & 0.946 (0.943--0.949) & 0.889 (0.885--0.893) & 0.921 & 0.901 (0.892--0.909) \\
+0.5\,K & 100 & 0.892 (0.889--0.895) & 0.849 (0.847--0.851) & 0.892 & 0.859 (0.851--0.866) \\
+0\,K & 200 & 0.908 (0.894--0.913) & 0.779 (0.770--0.787) & 0.854 & 0.830 (0.824--0.835) \\
+0.1\,K & 200 & 0.897 (0.886--0.902) & 0.777 (0.769--0.784) & 0.852 & 0.831 (0.824--0.837) \\
+0.5\,K & 200 & 0.809 (0.804--0.812) & 0.712 (0.710--0.713) & 0.776 & 0.751 (0.742--0.760) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Detection of voids below $0.75$ healing lengths (171 discs in that bin). Three-channel rates are the four-seed mean.
+
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Condition & 3-channel & raw $T$, seeds 0/1 & $T{+}P$, seed 0 & residual, seeds 0/1 \\
+\midrule
+0.1\,K, 50\,$\mu$m & 0.76 & 0.30 / 0.30 & 0.24 & 0.74 / 0.68 \\
+0.5\,K, 50\,$\mu$m & 0.32 & 0.26 / 0.27 & 0.22 & 0.40 / 0.39 \\
+0.5\,K, 200\,$\mu$m & 0.12 & 0.12 / 0.13 & 0.12 & 0.15 / 0.15 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The residual channel, which does not contain $P$, keeps the small-void detections at 0.1\,K and 50\,$\mu$m. $T{+}P$ has a higher coarse-pixel IoU than the residual (0.776 vs 0.751 at 0.5\,K, 200\,$\mu$m) and finds fewer of those small voids. The three-channel net is ahead on IoU in every row. The power map is not required for the small-void detections. It still helps the coarse-pixel IoU.
+
+\subsection{Mixed shapes}
+Train 1{,}800 and validation 300, indices 0--2099 only, same power maps as the disc set. Each sample is one kind with probability $1/3$. Realized kinds: 660 disc, 704 ellipse, 736 irregular. hypre, 411\,s, one thread. Two seeds. Validation IoU 0.834 and 0.840, both epoch 25. No nonempty test mask is in the training set (hash check: only the empty mask matches, 122 training maps and 27 test maps). The retuned column was tuned on the test set. It is an upper bound, previously computed. Disc-trained IoUs were recomputed and match the stored scores.
+
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Test & condition & disc-trained & mixed & excess $T$ & excess$/P$ & retuned \\
+\midrule
+discs & 0.1\,K, 50\,$\mu$m & 0.956 (0.954--0.958) & 0.953 (0.951--0.956) & 0.896 & 0.911 & 0.911 \\
+discs & 0.5\,K, 50 & 0.931 (0.926--0.933) & 0.920 (0.917--0.922) & 0.831 & 0.854 & 0.854 \\
+discs & 0.1\,K, 100 & 0.946 (0.943--0.949) & 0.940 & 0.833 & 0.880 & 0.879 \\
+discs & 0.5\,K, 200 & 0.809 (0.804--0.812) & 0.789 (0.787--0.791) & 0.671 & 0.671 & 0.672 \\
+ellipses & 0.1\,K, 50 & 0.892 (0.887--0.902) & 0.928 (0.924--0.931) & 0.876 & 0.890 & 0.891 \\
+ellipses & 0.5\,K, 50 & 0.864 (0.860--0.866) & 0.890 (0.888--0.892) & 0.792 & 0.813 & 0.815 \\
+ellipses & 0.1\,K, 100 & 0.869 (0.866--0.871) & 0.908 (0.906--0.911) & 0.802 & 0.846 & 0.845 \\
+ellipses & 0.5\,K, 200 & 0.704 (0.701--0.708) & 0.712 & 0.603 & 0.594 & 0.612 \\
+blobs & 0.1\,K, 50 & 0.854 (0.850--0.857) & 0.890 (0.886--0.894) & 0.829 & 0.836 & 0.842 \\
+blobs & 0.5\,K, 50 & 0.797 (0.794--0.800) & 0.823 (0.821--0.824) & 0.701 & 0.713 & 0.732 \\
+blobs & 0.1\,K, 100 & 0.823 (0.820--0.825) & 0.861 (0.857--0.864) & 0.722 & 0.770 & 0.789 \\
+blobs & 0.5\,K, 200 & 0.571 (0.567--0.574) & 0.583 (0.581--0.584) & 0.488 & 0.447 & 0.506 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Both new seeds beat the test-tuned upper bound on every ellipse and blob row. The shape gain is $+0.036$ at 0.1\,K and 50\,$\mu$m. At 0.5\,K and 200\,$\mu$m it is $+0.008$ (ellipses) and $+0.012$ (blobs), and the disc cost is 0.020.
+
+\subsection{Impact-weighted loss}
+Per-pixel weight $1+\alpha\,\mathrm{clip}(T-T_0, 0, 10\,\mathrm{K})$. The 10\,K clip is an assumption. $\alpha$ chosen on validation by unweighted IoU, seed 0, 8 epochs (475 steps requested, 456 taken): 0.1 gives 0.867, 0.3 gives 0.853, 1 gives 0.839. Full training used $\alpha=0.1$, seeds 0 and 1. Validation IoU 0.904 and 0.908. Unweighted mixed seed 0 was 0.907. Nine-condition test IoU stays inside the four unweighted seeds, except 0.925 against a four-seed minimum of 0.926 at 0.5\,K and 50\,$\mu$m. Both weighted nets are zero-shot at 320 and 400\,$\mu$m. Counts below at logit $>0$ use the stored classical cuts.
+
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Pitch, 0.5\,K & weighted IoU & unweighted IoU & weighted, of 208 & unweighted, of 208 & classical \\
+\midrule
+200\,$\mu$m & 0.808 / 0.813 & 0.809 (0.804--0.812) & 207 / 207 & 207, 207, 207, 207 & 191 \\
+320\,$\mu$m & 0.660 / 0.647 & 0.652 (0.650--0.655) & 205 / 204 & 194, 199, 198, 199 & 203 \\
+400\,$\mu$m & 0.550 / 0.528 & 0.531 (0.519--0.542) & 194 / 189 & 179, 177, 172, 187 & 195 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+False-alarm check at the item-1 target rate: $3.55\times 10^{-4}$ at 200\,$\mu$m, $7.77\times 10^{-4}$ at 320\,$\mu$m, $1.71\times 10^{-3}$ at 400\,$\mu$m. Void-free maps: 33 of 300 validation, 27 of 300 test. Each weighted seed's logit is chosen on validation to meet that rate.
+
+\begin{center}
+\scriptsize
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Pitch & seed & val.\ FA, logit $>0$ & of 208, logit $>0$ & of 208, matched & det., matched & majority / classical \\
+\midrule
+200\,$\mu$m & 0 & $1.18\times 10^{-3}$ & 207 & 207 & 0.712 & 207 / 206 \\
+200\,$\mu$m & 1 & $6.07\times 10^{-4}$ & 207 & 207 & 0.705 & 207 / 206 \\
+320\,$\mu$m & 0 & $1.80\times 10^{-3}$ & 205 & 204 & 0.627 & 198 / 207 \\
+320\,$\mu$m & 1 & $6.36\times 10^{-4}$ & 204 & 205 & 0.621 & 198 / 207 \\
+400\,$\mu$m & 0 & $3.56\times 10^{-3}$ & 194 & 185 & 0.521 & 182 / 199 \\
+400\,$\mu$m & 1 & $1.54\times 10^{-3}$ & 189 & 189 & 0.519 & 182 / 199 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+At 320\,$\mu$m the gain over the unweighted majority survives the matched rate (204 and 205 against 198) and does not reach the matched classical cut (207). Seed 0's logit $>0$ rate there was about twice the target. At 400\,$\mu$m the gain mostly does not survive: 185 and 189 against the majority 182 and the matched classical cut 199. Neither seed reaches 199. All-disc detection at the matched rate is above the majority at 320\,$\mu$m (0.627 and 0.621 vs 0.613) and not at 400\,$\mu$m (0.521 and 0.519 vs 0.528).
+
 \section{What is still open}
 \label{sec:open}
 From the code, not from a conversation:
 \begin{itemize}
 \item The void parameters and the three layer thicknesses are assumptions in the code.
 \item Whether the quantity that matters is the tile peak or the temperature of the transistor on the void. The impact measurement says those are different discs.
-\item Non-disc voids. The ellipse and blob rows are the evidence so far. A mixed-shape training run is not in the result files.
+\item Mixed shapes were trained, two seeds, indices 0--2099 only (\S\ref{sec:ablate}). The remaining gap at 0.5\,K and 200\,$\mu$m is small ($+0.008$ on ellipses, $+0.012$ on blobs) and disc IoU drops by 0.020.
 \item A real sensor floorplan and a real wafer-camera noise are not in the inputs. The sparse and wafer sections say what they assumed.
 \item The regularized inversion was run on 100 maps and three conditions. Extending it does not, on those 100, look like it will pass the U-Net.
 \item hypre's AMG parameters beyond the \texttt{configure} call above were not pinned. Quoting a specific coarsening type would be an invention.
-\item One inverse seed was retrained with 267, 320, and 400\,$\mu$m added (\S\ref{sec:wafer-retrain}). The 256-grid retrain of the inverse net was not run.
+\item Three inverse seeds were retrained with 267, 320, and 400\,$\mu$m added (\S\ref{sec:wafer-retrain}). The 256-grid retrain of the inverse net was not run.
+\item A scale error of standard deviation 0.10 on the power map, with $T_0$ rebuilt from the wrong map, drops the four-seed mean IoU at 0.5\,K and 200\,$\mu$m from 0.809 to 0.362, below the retuned threshold (0.486). Detection stays higher. The main tables still treat $P$ and $T_0$ as known.
+\item Impact weighting, at the matched false-alarm rate, does not take the 208 from the threshold. At 320\,$\mu$m and 0.5\,K the two seeds find 204 and 205 against the matched classical cut of 207. At 400\,$\mu$m they find 185 and 189 against 199.
 \end{itemize}
 
 \appendix
 \section{Code that produces the numbers}
-Each listing is the file in this repository. Plotting scripts are omitted unless they also compute a result. \texttt{fig\_void\_impact.py} only plots \texttt{uniform\_claim.json} and is omitted; the numbers are computed in \texttt{void\_impact.py}.
+Each listing is the file in this repository. Plotting scripts are omitted unless they also compute a result. \texttt{fig\_void\_impact.py} only plots \texttt{uniform\_claim.json} and is omitted; the numbers are computed in \texttt{void\_impact.py}. The ablation tables in \S\ref{sec:ablate} are computed by the scripts in \texttt{final\_report/session/}. Those scripts are not listed below.
 
 \input{listings}
 \end{document}
