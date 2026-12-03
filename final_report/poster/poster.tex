@@ -106,19 +106,17 @@ sheet: \(-(kt)\nabla_h^2 T_s+G_e(T_s-T_d)=P\)
 }
 
 \block{Models}{
-{\scriptsize input \(\to\) enc 16 / 32 / 64 \(\to\) bottleneck 64 \(\to\) dec + skips \(\to\) 1 ch.\\
+{\scriptsize inverse U-Net: input \(\to\) enc 16 / 32 / 64 \(\to\) bottleneck 64 \(\to\) dec + skips \(\to\) 1 ch.\\
 \(3\times 3\), circular pad, GELU, avg-pool, bilinear up, no norm}\\[0.25em]
 {\scriptsize
-\(\mathcal{L}_\mathrm{fwd}=\mathrm{MSE}(f(X),Y),\quad Y=(T_\star-\bar T_\star)/\sigma\)\\
-\(\mathcal{L}_\mathrm{inv}=\mathrm{BCE\text{-}with\text{-}logits}(f(X),V)\)
+\(\mathcal{L}=\mathrm{BCE\text{-}with\text{-}logits}(f(X),V)\)
 }
-\lab{plain: \((P,V)\to T\), 210{,}449 params;
-residual: \((P,V,T_0)\to T-T_0\), 210{,}593;
-inverse channels: \(\mathrm{asinh}((T_m-T_0)/0.5)\), \(P\), \(T_0\);
-mask at logit \(>0\);
-Adam \(2\times 10^{-3}\), cosine, batch 32, 1{,}425 steps, no weight decay;
-noise and condition redrawn each epoch;
-checkpoint: val MSE (forward), val IoU (inverse).
+\lab{210{,}593 params.
+Channels: \(\mathrm{asinh}((T_m-T_0)/0.5)\), \(P\), \(T_0\).
+Mask at logit \(>0\).
+Adam \(2\times 10^{-3}\), cosine, batch 32, 1{,}425 steps, no weight decay.
+Noise and condition redrawn each epoch.
+Checkpoint: validation IoU.
 MLP (sparse): Linear--GELU 32--32--1.}
 \begin{itemize}\facts
 \item Camera \bb{50 / 100 / 200 \(\mu\)m}; noise \bb{0 / 0.1 / 0.5 K} per pixel
@@ -130,28 +128,20 @@ MLP (sparse): Linear--GELU 32--32--1.}
 
 \block{Results}{
 \centering
-\includegraphics[width=\linewidth,height=0.55in,keepaspectratio]{figures/iou_vs_noise.pdf}\\[-0.15em]
-{\scriptsize cardinal = U-Net, blue = classical; solid 50 \(\mu\)m, dashed 100 \(\mu\)m, dotted 200 \(\mu\)m}\\[0.15em]
-{\scriptsize
-\begin{tabular}{@{}lccc@{}}
-\toprule
-peak MAE [K] & sheet & plain U-Net & residual U-Net \\
-\midrule
-test, 1{,}800 maps & \textcolor{Cardinal}{0.038} & 0.69--0.91 & 0.51--0.54 \\
-\bottomrule
-\end{tabular}
-}\\[0.2em]
-\includegraphics[width=\linewidth,height=0.42in,keepaspectratio]{figures/example_maps.pdf}\\
+\includegraphics[width=\linewidth,height=0.68in,keepaspectratio]{figures/iou_vs_noise.pdf}\\[-0.15em]
+{\scriptsize cardinal = U-Net, blue = classical; solid 50 \(\mu\)m, dashed 100 \(\mu\)m, dotted 200 \(\mu\)m}\\[0.2em]
+\includegraphics[width=\linewidth,height=0.50in,keepaspectratio]{figures/example_maps.pdf}\\
 \lab{test index 2199; 0.5 K; 50 \(\mu\)m; mixed seed 0; classical \(\Delta T/P\)}\\
-\includegraphics[width=\linewidth,height=0.44in,keepaspectratio]{figures/void_impact.pdf}\\
-\includegraphics[width=\linewidth,height=0.55in,keepaspectratio]{figures/wafer_208.pdf}\\
+\includegraphics[width=\linewidth,height=0.54in,keepaspectratio]{figures/void_impact.pdf}\\
+\includegraphics[width=\linewidth,height=0.68in,keepaspectratio]{figures/wafer_208.pdf}\\
 \lab{0.5 K, fixed cuts. Dashed = 208. Middle: 3-seed mean; 400 \(\mu\)m whisker 187--192. 320 \(\mu\)m IoU 0.699 vs 0.652.}
 }
 
 \block{Discussion}{
 \begin{itemize}\facts
 \setlength{\itemsep}{0pt}
-\item Sheet MAE \bb{0.038 K} beats residual U-Net \bb{0.51 K}. IoU, 0.5 K, 50 \(\mu\)m: U-Net \bb{0.931}, threshold \bb{0.854}, sheet \bb{0.295}
+\item No-training thin-sheet model: peak MAE \bb{0.038 K} vs \bb{0.51 K} for the residual U-Net, so the project targets the inverse problem
+\item IoU, 0.5 K, 50 \(\mu\)m: U-Net \bb{0.931}, threshold \bb{0.854}, sheet \bb{0.295}
 \item TV, 100 maps: \bb{0.810} vs threshold \bb{0.853}. Lead set \bb{141}: local median \bb{$\sim$2.2 K}; \bb{99\%} move the peak \(<2\) K
 \item 320 \(\mu\)m, 0.5 K, of 208. Fixed cut: U-Net \bb{198}, classical \bb{203}. Matched false alarms: \bb{198} vs \bb{207}
 \item Retrain, \bb{3 seeds}. 320 \(\mu\)m IoU \bb{0.699} (0.692--0.703) vs 0.652. Of 208: each seed \bb{201}, classical \bb{203}. 400 \(\mu\)m: 187, 191, 192 vs \bb{195}
